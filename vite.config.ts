@@ -8,9 +8,9 @@ export default defineConfig({
   base: '/infinite-celebrations/',
 
   plugins: [
-    react(),
-    tailwindcss(),
-  ],
+    plugins: [
+  react(),
+],
 
   optimizeDeps: {
     include: [
