@@ -1,0 +1,415 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net — default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isValidProviderList(providers) {
+      return providers is list
+        && providers.size() >= 1
+        && providers.size() <= 10
+        && providers[0] is string
+        && providers[0].size() >= 1
+        && providers[0].size() <= 64
+        && providers.hasOnly(['password', 'google.com', 'apple.com']);
+    }
+
+    function isValidNotificationPrefs(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll(['emailReminders', 'celebrationUpdates'])
+        && prefs.keys().hasOnly(['emailReminders', 'celebrationUpdates'])
+        && prefs.emailReminders is bool
+        && prefs.celebrationUpdates is bool;
+    }
+
+    function isValidOptionalPhotoUrl(url) {
+      return url is string
+        && url.size() <= 1024
+        && (url == '' || url.matches('^https://.*'));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'providerIds',
+          'termsAccepted',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'phoneNumber',
+          'providerIds',
+          'termsAccepted',
+          'termsAcceptedAt',
+          'notificationPreferences',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.email is string
+        && data.email.size() <= 254
+        && (!('photoURL' in data) || isValidOptionalPhotoUrl(data.photoURL))
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24))
+        && isValidProviderList(data.providerIds)
+        && data.termsAccepted is bool
+        && (!('termsAcceptedAt' in data) || (data.termsAcceptedAt is string && data.termsAcceptedAt.size() <= 64))
+        && (!('notificationPreferences' in data) || isValidNotificationPrefs(data.notificationPreferences))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFaqCategory(data, categoryId) {
+      return data.keys().hasAll(['id', 'name', 'description', 'order'])
+        && data.keys().hasOnly(['id', 'name', 'description', 'order'])
+        && isValidId(data.id)
+        && data.id == categoryId
+        && data.id.size() <= 64
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && data.description is string
+        && data.description.size() <= 240
+        && data.order is int
+        && data.order >= 0
+        && data.order <= 999;
+    }
+
+    function isValidFaqKeywords(keywords) {
+      return keywords is list
+        && keywords.size() <= 20
+        && (keywords.size() == 0 || (keywords[0] is string && keywords[0].size() >= 1 && keywords[0].size() <= 64));
+    }
+
+    function isValidFaqItem(data, faqId) {
+      return data.keys().hasAll([
+          'id',
+          'categoryId',
+          'question',
+          'answer',
+          'keywords',
+          'order',
+          'published',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'categoryId',
+          'question',
+          'answer',
+          'keywords',
+          'order',
+          'published',
+          'policyConfigurableNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == faqId
+        && isValidId(data.categoryId)
+        && data.categoryId.size() <= 64
+        && data.question is string
+        && data.question.size() >= 3
+        && data.question.size() <= 240
+        && data.answer is string
+        && data.answer.size() >= 5
+        && data.answer.size() <= 2400
+        && isValidFaqKeywords(data.keywords)
+        && data.order is int
+        && data.order >= 0
+        && data.order <= 9999
+        && data.published is bool
+        && (!('policyConfigurableNote' in data) || (data.policyConfigurableNote is string && data.policyConfigurableNote.size() <= 320))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFaqFeedback(data, feedbackId) {
+      return data.keys().hasAll(['id', 'faqId', 'helpful', 'userId', 'createdAt'])
+        && data.keys().hasOnly(['id', 'faqId', 'helpful', 'userId', 'createdAt'])
+        && isValidId(data.id)
+        && data.id == feedbackId
+        && isValidId(data.faqId)
+        && data.helpful is bool
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExploreCategoryId(categoryId) {
+      return categoryId is string
+        && categoryId.size() >= 1
+        && categoryId.size() <= 64
+        && categoryId in [
+          'birthday-celebrations',
+          'love-relationships',
+          'friendship-moments',
+          'weddings-engagements',
+          'family-milestones',
+          'festivals-holidays',
+          'events-invitations',
+          'greetings-appreciation',
+          'memories-keepsakes',
+          'just-because',
+          'emotions-feelings',
+          'achievements-celebrations'
+        ];
+    }
+
+    function isValidCustomRecurrence(custom) {
+      return custom is map
+        && custom.keys().hasAll(['intervalValue', 'intervalUnit'])
+        && custom.keys().hasOnly(['intervalValue', 'intervalUnit'])
+        && custom.intervalValue is int
+        && custom.intervalValue >= 1
+        && custom.intervalValue <= 365
+        && custom.intervalUnit is string
+        && custom.intervalUnit in ['days', 'weeks', 'months', 'years'];
+    }
+
+    function isValidReminder(data, reminderId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'categoryId',
+          'occasionTitle',
+          'occasionType',
+          'personName',
+          'eventDate',
+          'notificationTime',
+          'repeatFrequency',
+          'notificationsEnabled',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'categoryId',
+          'occasionTitle',
+          'occasionType',
+          'personName',
+          'eventDate',
+          'notificationTime',
+          'repeatFrequency',
+          'customRecurrence',
+          'notificationsEnabled',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == reminderId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidExploreCategoryId(data.categoryId)
+        && data.occasionTitle is string
+        && data.occasionTitle.size() >= 1
+        && data.occasionTitle.size() <= 80
+        && data.occasionType is string
+        && data.occasionType.size() >= 1
+        && data.occasionType.size() <= 40
+        && data.personName is string
+        && data.personName.size() >= 1
+        && data.personName.size() <= 80
+        && data.eventDate is string
+        && data.eventDate.size() == 10
+        && data.eventDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.notificationTime is string
+        && data.notificationTime.size() == 5
+        && data.notificationTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+        && data.repeatFrequency is string
+        && data.repeatFrequency in ['once', 'yearly', 'monthly', 'custom']
+        && (
+          (data.repeatFrequency != 'custom' && !('customRecurrence' in data)) ||
+          (data.repeatFrequency == 'custom' && 'customRecurrence' in data && isValidCustomRecurrence(data.customRecurrence))
+        )
+        && data.notificationsEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Admin membership records — strictly read-own only, server-provisioned
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list, write: if false;
+    }
+
+    // Private customer profiles — strict PII isolation (owner read/write only, no listing)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update profile details
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'email',
+            'photoURL',
+            'phoneNumber',
+            'providerIds',
+            'termsAccepted',
+            'termsAcceptedAt',
+            'notificationPreferences',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+    }
+
+    // FAQ Categories — public read, admin write
+    match /faqCategories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+
+      allow create: if isAdmin()
+        && isValidId(categoryId)
+        && isValidFaqCategory(incoming(), categoryId);
+
+      allow update: if isAdmin()
+        && isValidId(categoryId)
+        && isValidFaqCategory(incoming(), categoryId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'order']);
+
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // FAQs — published-only public read, full read & write for admins
+    match /faqs/{faqId} {
+      allow get: if isValidId(faqId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(faqId)
+        && isValidFaqItem(incoming(), faqId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(faqId)
+        && isValidFaqItem(incoming(), faqId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'categoryId',
+          'question',
+          'answer',
+          'keywords',
+          'order',
+          'published',
+          'policyConfigurableNote',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(faqId);
+    }
+
+    // FAQ helpfulness feedback — verified user creates own record; owner or admin reads
+    match /faqFeedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(feedbackId)
+        && isValidFaqFeedback(incoming(), feedbackId)
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // Customer celebration reminders — strictly owner-isolated CRUD
+    match /reminders/{reminderId} {
+      allow get: if isValidId(reminderId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidId(reminderId)
+        && isValidReminder(incoming(), reminderId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(reminderId)
+        && isOwner(existing().userId)
+        && isValidReminder(incoming(), reminderId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'categoryId',
+          'occasionTitle',
+          'occasionType',
+          'personName',
+          'eventDate',
+          'notificationTime',
+          'repeatFrequency',
+          'customRecurrence',
+          'notificationsEnabled',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(reminderId) && isOwner(existing().userId);
+    }
+  }
+}

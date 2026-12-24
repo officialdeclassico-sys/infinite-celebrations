@@ -1,0 +1,350 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private customer profile document owned strictly by the authenticated Firebase user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Permanent Firebase Authentication UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Customer full name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 0,
+          "maxLength": 254,
+          "description": "Customer email address (including Apple private relay email addresses)."
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1024,
+          "description": "Optional profile photo HTTPS URL from the authentication provider."
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24,
+          "description": "Optional international contact number."
+        },
+        "providerIds": {
+          "type": "array",
+          "description": "Bounded list of linked authentication provider identifiers (e.g., password, google.com, apple.com)."
+        },
+        "termsAccepted": {
+          "type": "boolean",
+          "description": "Whether the customer accepted the Terms & Conditions and Privacy Policy."
+        },
+        "termsAcceptedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "description": "ISO timestamp string recording when Terms & Conditions were accepted."
+        },
+        "notificationPreferences": {
+          "type": "object",
+          "description": "Customer notification preference flags."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the customer profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the customer profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "providerIds",
+        "termsAccepted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FaqCategory": {
+      "title": "FaqCategory",
+      "description": "Admin-managed FAQ category taxonomy for Infinite Celebrations.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique category slug identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Customer-facing category display label."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Concise summary describing the topics inside this category."
+        },
+        "order": {
+          "type": "integer",
+          "description": "Sort order for horizontal filter tabs and section grouping."
+        }
+      },
+      "required": ["id", "name", "description", "order"]
+    },
+    "FaqItem": {
+      "title": "FaqItem",
+      "description": "Admin-managed FAQ entry serving as the single source of truth for Customer FAQs and the AI Support Assistant.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Stable FAQ document identifier."
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Reference to the parent FaqCategory ID."
+        },
+        "question": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240,
+          "description": "Clear customer-facing question."
+        },
+        "answer": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 2400,
+          "description": "Verified support answer."
+        },
+        "keywords": {
+          "type": "array",
+          "description": "Bounded list of intent and search keywords (max 20)."
+        },
+        "order": {
+          "type": "integer",
+          "description": "Display order within the category."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Controls customer and AI Support Assistant visibility."
+        },
+        "policyConfigurableNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 320,
+          "description": "Optional note clarifying admin-configurable policies."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when FAQ was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when FAQ was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "categoryId",
+        "question",
+        "answer",
+        "keywords",
+        "order",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FaqFeedback": {
+      "title": "FaqFeedback",
+      "description": "Verified customer helpfulness vote (Yes/No) attached to an FAQ ID.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique feedback document ID."
+        },
+        "faqId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Target FAQ entry ID."
+        },
+        "helpful": {
+          "type": "boolean",
+          "description": "True if the answer was helpful, false otherwise."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated user UID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when feedback was recorded."
+        }
+      },
+      "required": ["id", "faqId", "helpful", "userId", "createdAt"]
+    },
+    "Reminder": {
+      "title": "Reminder",
+      "description": "Customer celebration reminder linked to an Explore occasion category and notification schedule.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique reminder document identifier."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated owner UID matching request.auth.uid."
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Associated Explore celebration category identifier."
+        },
+        "occasionTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display label of the selected Explore celebration category."
+        },
+        "occasionType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Icon & navigation mapping key for the reminder occasion."
+        },
+        "personName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Recipient or celebrant name entered by the customer."
+        },
+        "eventDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "ISO local calendar date YYYY-MM-DD."
+        },
+        "notificationTime": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "description": "24-hour local notification time HH:MM (used strictly for scheduling alerts)."
+        },
+        "repeatFrequency": {
+          "type": "string",
+          "enum": ["once", "yearly", "monthly", "custom"],
+          "description": "Recurrence mode selected for the reminder."
+        },
+        "customRecurrence": {
+          "type": "object",
+          "description": "Optional interval configuration present only when repeatFrequency is custom."
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "Whether browser reminder notifications are enabled for this entry."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the reminder was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the reminder was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "categoryId",
+        "occasionTitle",
+        "occasionType",
+        "personName",
+        "eventDate",
+        "notificationTime",
+        "repeatFrequency",
+        "notificationsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private customer profile records strictly isolated to each authenticated owner."
+    },
+    "/faqCategories/{categoryId}": {
+      "schema": {
+        "$ref": "#/entities/FaqCategory"
+      },
+      "description": "Publicly readable, admin-managed FAQ categories."
+    },
+    "/faqs/{faqId}": {
+      "schema": {
+        "$ref": "#/entities/FaqItem"
+      },
+      "description": "Published FAQ entries readable by customers and AI assistant; draft/unpublished entries restricted to admins."
+    },
+    "/faqFeedback/{feedbackId}": {
+      "schema": {
+        "$ref": "#/entities/FaqFeedback"
+      },
+      "description": "Customer helpfulness feedback records owned by verified authenticated users."
+    },
+    "/reminders/{reminderId}": {
+      "schema": {
+        "$ref": "#/entities/Reminder"
+      },
+      "description": "Customer-owned celebration reminders displayed in Coming Up and used for reminder notifications."
+    }
+  }
+}
