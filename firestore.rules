@@ -411,5 +411,94 @@ service cloud.firestore {
 
       allow delete: if isValidId(reminderId) && isOwner(existing().userId);
     }
+
+    function isValidTemplateDesign(data, designId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'templateId',
+          'title',
+          'category',
+          'backgroundColor',
+          'backgroundStyle',
+          'elementCount',
+          'textPreview',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'templateId',
+          'title',
+          'category',
+          'backgroundColor',
+          'backgroundStyle',
+          'elementCount',
+          'textPreview',
+          'thumbnailUrl',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == designId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidId(data.templateId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 100
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 64
+        && data.backgroundColor is string
+        && data.backgroundColor.size() >= 4
+        && data.backgroundColor.size() <= 16
+        && data.backgroundColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && data.backgroundStyle is string
+        && data.backgroundStyle in ['solid', 'bokeh', 'gradient', 'pastel-dots']
+        && data.elementCount is int
+        && data.elementCount >= 0
+        && data.elementCount <= 200
+        && data.textPreview is string
+        && data.textPreview.size() <= 240
+        && (!('thumbnailUrl' in data) || isValidOptionalPhotoUrl(data.thumbnailUrl))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Customer saved template designs (metadata only) — strictly owner-isolated CRUD
+    match /templateDesigns/{designId} {
+      allow get: if isValidId(designId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidId(designId)
+        && isValidTemplateDesign(incoming(), designId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(designId)
+        && isOwner(existing().userId)
+        && isValidTemplateDesign(incoming(), designId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().templateId == existing().templateId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'category',
+          'backgroundColor',
+          'backgroundStyle',
+          'elementCount',
+          'textPreview',
+          'thumbnailUrl',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(designId) && isOwner(existing().userId);
+    }
   }
 }

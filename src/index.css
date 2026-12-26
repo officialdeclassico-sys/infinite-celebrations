@@ -1154,4 +1154,147 @@
   }
 }
 
+/* ============================================================================
+ * Canva-Style Mobile Template Editor (strictly scoped)
+ * ============================================================================ */
+.editor-shell {
+  background: linear-gradient(180deg, #ebf3fc 0%, #e4effb 52%, #ddeafa 100%);
+}
+
+.editor-icon-btn {
+  background: linear-gradient(145deg, #ffffff 0%, #eaf2fc 100%);
+  color: #0b6ef6;
+  box-shadow:
+    -3px -3px 8px rgba(255, 255, 255, 0.96),
+    4px 5px 11px rgba(160, 189, 224, 0.5),
+    inset 1px 1px 1.5px rgba(255, 255, 255, 0.95);
+  transition:
+    transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 140ms ease;
+}
+
+.editor-icon-btn:active:not(:disabled) {
+  transform: scale(0.95) translateY(1px);
+  box-shadow:
+    inset 3px 3px 8px rgba(160, 189, 224, 0.58),
+    inset -3px -3px 8px rgba(255, 255, 255, 0.92);
+}
+
+.editor-drawer {
+  background: linear-gradient(180deg, #f1f7fe 0%, #e8f1fc 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 -10px 26px rgba(138, 174, 214, 0.28),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.95);
+}
+
+.editor-format-btn {
+  background: linear-gradient(145deg, #f8fbff 0%, #e9f2fc 100%);
+  color: #0a58cc;
+  box-shadow:
+    -2.5px -2.5px 6px rgba(255, 255, 255, 0.95),
+    3px 3px 7px rgba(163, 192, 226, 0.45),
+    inset 1px 1px 1.5px rgba(255, 255, 255, 0.95);
+  transition:
+    transform 130ms ease,
+    box-shadow 130ms ease,
+    background 130ms ease;
+}
+
+.editor-format-btn[data-active='true'] {
+  background: linear-gradient(180deg, #d6eaff 0%, #c1dffe 100%);
+  color: #0551c5;
+  box-shadow:
+    inset 2.5px 2.5px 6px rgba(145, 182, 224, 0.52),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.85);
+}
+
+.editor-format-btn:active {
+  transform: scale(0.95);
+}
+
+.editor-add-text-btn {
+  background: linear-gradient(180deg, #dcecff 0%, #cde3fc 100%);
+  color: #0a61db;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    -2.5px -2.5px 6px rgba(255, 255, 255, 0.9),
+    3px 3px 8px rgba(154, 188, 226, 0.45),
+    inset 1px 1px 1.5px rgba(255, 255, 255, 0.92);
+  transition:
+    transform 140ms ease,
+    box-shadow 140ms ease,
+    background 140ms ease;
+}
+
+.editor-add-text-btn:hover {
+  background: linear-gradient(180deg, #d2e6ff 0%, #c2ddfc 100%);
+}
+
+.editor-add-text-btn:active {
+  transform: scale(0.985);
+  box-shadow:
+    inset 3px 3px 8px rgba(140, 178, 220, 0.55),
+    inset -2px -2px 6px rgba(255, 255, 255, 0.88);
+}
+
+.editor-scroll-arrow {
+  background: linear-gradient(145deg, #f9fcff 0%, #eaf2fc 100%);
+  color: #0a58cc;
+  box-shadow:
+    -2px -2px 5px rgba(255, 255, 255, 0.94),
+    2.5px 2.5px 6px rgba(163, 192, 226, 0.46),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.95);
+  transition: transform 130ms ease, box-shadow 130ms ease;
+}
+
+.editor-scroll-arrow:active {
+  transform: scale(0.93);
+  box-shadow:
+    inset 2px 2px 5px rgba(160, 189, 224, 0.55),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.9);
+}
+
+.editor-font-tile {
+  background: linear-gradient(145deg, #f8fbff 0%, #eaf2fc 100%);
+  color: #0a58cc;
+  box-shadow:
+    -2px -2px 5px rgba(255, 255, 255, 0.95),
+    2.5px 2.5px 6px rgba(164, 192, 226, 0.42),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.95);
+  transition: transform 130ms ease, background 130ms ease, box-shadow 130ms ease;
+}
+
+.editor-font-tile[data-active='true'] {
+  background: linear-gradient(180deg, #d7eaff 0%, #c4e0fe 100%);
+  color: #0550c2;
+  box-shadow:
+    inset 2px 2px 5px rgba(140, 178, 220, 0.45),
+    inset -2px -2px 4px rgba(255, 255, 255, 0.85),
+    0 0 0 1px rgba(18, 141, 240, 0.3);
+}
+
+.editor-swatch-btn {
+  box-shadow:
+    -1.5px -1.5px 4px rgba(255, 255, 255, 0.92),
+    2px 2px 5px rgba(155, 184, 218, 0.46),
+    inset 0 1px 1px rgba(255, 255, 255, 0.4);
+  transition: transform 130ms ease, box-shadow 130ms ease;
+}
+
+.editor-swatch-btn[data-active='true'] {
+  box-shadow:
+    0 0 0 2px #f1f7fe,
+    0 0 0 3.75px #0b7af4,
+    0 3px 8px rgba(11, 122, 244, 0.28);
+}
+
+.editor-bottom-bar {
+  background: linear-gradient(180deg, #f7fbff 0%, #eef5fd 100%);
+  border-top: 1px solid rgba(198, 218, 242, 0.82);
+  box-shadow: 0 -4px 16px rgba(155, 185, 220, 0.24);
+}
+
+
 

@@ -313,6 +313,97 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TemplateDesign": {
+      "title": "TemplateDesign",
+      "description": "Owner-isolated metadata record for a saved Canva-style celebration template design. Large media assets reside in Firebase Storage.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique design document identifier."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated owner UID matching request.auth.uid."
+        },
+        "templateId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Source template catalog identifier."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Customer-facing design title."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Celebration category slug."
+        },
+        "backgroundColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{3,8}$",
+          "description": "Hex background color."
+        },
+        "backgroundStyle": {
+          "type": "string",
+          "enum": ["solid", "bokeh", "gradient", "pastel-dots"],
+          "description": "Background visual style preset."
+        },
+        "elementCount": {
+          "type": "integer",
+          "description": "Total number of layers inside the design."
+        },
+        "textPreview": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Short text summary of the primary headline."
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1024,
+          "description": "Optional HTTPS URL pointing to a Firebase Storage thumbnail."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the design record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the design record was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "templateId",
+        "title",
+        "category",
+        "backgroundColor",
+        "backgroundStyle",
+        "elementCount",
+        "textPreview",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -345,6 +436,12 @@
         "$ref": "#/entities/Reminder"
       },
       "description": "Customer-owned celebration reminders displayed in Coming Up and used for reminder notifications."
+    },
+    "/templateDesigns/{designId}": {
+      "schema": {
+        "$ref": "#/entities/TemplateDesign"
+      },
+      "description": "Customer-owned template editor metadata records (media stored in Firebase Storage)."
     }
   }
 }
