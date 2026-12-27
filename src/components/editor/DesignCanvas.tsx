@@ -23,7 +23,9 @@ interface DesignCanvasProps {
   onBringForward: (id: string) => void;
 }
 
-function getBackgroundCss(doc: DesignDocument): React.CSSProperties {
+export function getBackgroundCss(
+  doc: Pick<DesignDocument, 'background'>,
+): React.CSSProperties {
   const {color, style} = doc.background;
   if (style === 'solid') {
     return {backgroundColor: color};
@@ -83,18 +85,38 @@ export const DesignCanvas: React.FC<DesignCanvasProps> = ({
   useEffect(() => {
     const node = canvasNodeRef.current;
     if (!node) return;
+    let rafId: number | null = null;
+
     const measure = () => {
       const rect = node.getBoundingClientRect();
-      if (rect.width > 0) setCanvasWidthPx(rect.width);
+      const nextWidth = Math.round(rect.width * 2) / 2;
+      if (nextWidth > 0) {
+        setCanvasWidthPx((prev) => (Math.abs(prev - nextWidth) >= 0.5 ? nextWidth : prev));
+      }
     };
+
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        measure();
+      });
+    };
+
     measure();
     if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(measure);
+      const observer = new ResizeObserver(scheduleMeasure);
       observer.observe(node);
-      return () => observer.disconnect();
+      return () => {
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+        observer.disconnect();
+      };
     }
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    window.addEventListener('resize', scheduleMeasure);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', scheduleMeasure);
+    };
   }, [canvasNodeRef]);
 
   const sortedElements = [...document.elements].sort((a, b) => a.zIndex - b.zIndex);

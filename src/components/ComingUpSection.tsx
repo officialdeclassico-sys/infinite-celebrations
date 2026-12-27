@@ -151,13 +151,19 @@ export const ComingUpSection: React.FC<ComingUpSectionProps> = ({
       return;
     }
 
+    let rafId: number | null = null;
     const observer = new ResizeObserver(() => {
-      syncDimensions();
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        syncDimensions();
+      });
     });
     observer.observe(container);
     observer.observe(primaryTrack);
 
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       observer.disconnect();
     };
   }, [reminders, syncDimensions]);

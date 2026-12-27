@@ -1,9 +1,15 @@
 import {getApp, getApps} from 'firebase/app';
 import {
+  collection,
   doc,
   getDoc,
+  getDocs,
+  limit,
+  query,
   serverTimestamp,
   setDoc,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   getDownloadURL,
@@ -12,10 +18,22 @@ import {
   uploadBytesResumable,
 } from 'firebase/storage';
 import {auth, db, handleFirestoreError, isFirebaseConfigured, OperationType} from './firebase';
-import type {DesignDocument, UploadedMediaAsset} from '../utils/editorTypes';
+import {ensureDocumentPages, MAX_PAGES_PER_DESIGN, normalizeAudioConfig} from '../utils/editorPages';
+import type {
+  AudioConfig,
+  AudioScope,
+  BackgroundStyleKind,
+  CanvasElement,
+  CanvasPage,
+  DesignDocument,
+  UploadedMediaAsset,
+} from '../utils/editorTypes';
 
 const LOCAL_DESIGNS_KEY = 'ic_editor_designs_v1';
 const DESIGNS_COLLECTION = 'templateDesigns';
+const PAGES_SUBCOLLECTION = 'pages';
+const MAX_ELEMENTS_JSON_CHARS = 60_000;
+const MAX_AUDIO_JSON_CHARS = 4_000;
 
 function safeStorageKey(templateId: string, userId: string | null): string {
   const owner = userId && userId.trim().length > 0 ? userId : 'local-guest';
@@ -95,10 +113,43 @@ function sanitizeDocId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
 }
 
+function sanitizeElementsForFirestore(elements: CanvasElement[]): string {
+  const stripped = elements.map((el) => {
+    if ((el.type === 'image' || el.type === 'video') && (el.src.startsWith('blob:') || (el.src.startsWith('data:') && el.src.length > 1024))) {
+      return {...el, src: ''};
+    }
+    return el;
+  });
+  const json = JSON.stringify(stripped);
+  return json.length <= MAX_ELEMENTS_JSON_CHARS ? json : '[]';
+}
+
+function sanitizeAudioForFirestore(audio: AudioConfig): string {
+  const normalized = normalizeAudioConfig(audio);
+  const safeSrc =
+    normalized.src && !normalized.src.startsWith('blob:') && !normalized.src.startsWith('data:')
+      ? normalized.src.slice(0, 1024)
+      : null;
+  const compact: AudioConfig = {
+    ...normalized,
+    src: safeSrc,
+    waveformPeaks: Array.isArray(normalized.waveformPeaks)
+      ? normalized.waveformPeaks.slice(0, 56).map((v) => Number(v.toFixed(2)))
+      : undefined,
+  };
+  const json = JSON.stringify(compact);
+  return json.length <= MAX_AUDIO_JSON_CHARS ? json : '{}';
+}
+
+function validHex(raw: string | undefined, fallback: string): string {
+  return raw && /^#[0-9a-fA-F]{3,8}$/.test(raw) ? raw : fallback;
+}
+
 /**
- * Saves bounded metadata ONLY to Firestore (/templateDesigns/{designId})
- * when the user is signed in and Firebase is configured.
- * Full editable layer state + offline recovery lives in localStorage.
+ * Saves bounded metadata to Firestore (/templateDesigns/{designId})
+ * AND persists the full page collection inside /templateDesigns/{designId}/pages/{pageId}
+ * (stripping transient blob:/data: media payloads to respect the 1MB doc limit).
+ * Full offline recovery including local data URLs stays in localStorage.
  */
 export async function syncDesignMetadataToFirestore(
   design: DesignDocument,
@@ -108,53 +159,84 @@ export async function syncDesignMetadataToFirestore(
     return {synced: false, reason: 'local-only'};
   }
 
-  const designId = sanitizeDocId(`${uid}_${design.templateId}`);
+  const ensured = ensureDocumentPages(design);
+  const pages = (ensured.pages ?? []).slice(0, MAX_PAGES_PER_DESIGN);
+  const designId = sanitizeDocId(`${uid}_${ensured.templateId}`);
   const docRef = doc(db, DESIGNS_COLLECTION, designId);
-  const headlineEl = design.elements.find((el) => el.type === 'text');
+  const headlineEl = ensured.elements.find((el) => el.type === 'text');
   const textPreview =
     headlineEl && headlineEl.type === 'text'
       ? headlineEl.content.replace(/\s+/g, ' ').trim().slice(0, 240)
-      : design.title.slice(0, 240);
+      : ensured.title.slice(0, 240);
 
-  const validBgHex = /^#[0-9a-fA-F]{3,8}$/.test(design.background.color)
-    ? design.background.color
-    : '#FF3677';
+  const validBgHex = validHex(ensured.background.color, '#FF3677');
+  const pageCount = Math.max(1, Math.min(MAX_PAGES_PER_DESIGN, pages.length));
+  const audioScope: AudioScope = ensured.audioScope === 'per-page' ? 'per-page' : 'continuous';
+  const activePageId = sanitizeDocId(ensured.activePageId ?? pages[0]?.id ?? 'page-1');
 
   try {
     const existingSnap = await getDoc(docRef);
-    if (existingSnap.exists()) {
-      await setDoc(
-        docRef,
+    const basePayload = {
+      id: designId,
+      userId: uid,
+      templateId: sanitizeDocId(ensured.templateId),
+      title: ensured.title.slice(0, 100) || 'Untitled Design',
+      category: ensured.category.slice(0, 64) || 'custom',
+      backgroundColor: validBgHex,
+      backgroundStyle: ensured.background.style,
+      elementCount: Math.min(200, ensured.elements.length),
+      pageCount,
+      activePageId,
+      audioScope,
+      textPreview,
+      createdAt: existingSnap.exists()
+        ? (existingSnap.data().createdAt ?? serverTimestamp())
+        : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    await setDoc(docRef, basePayload, {merge: false});
+
+    // Persist complete page collection in subcollection & prune removed pages
+    const pagesColRef = collection(db, DESIGNS_COLLECTION, designId, PAGES_SUBCOLLECTION);
+    const existingPagesSnap = await getDocs(
+      query(pagesColRef, where('userId', '==', uid), limit(MAX_PAGES_PER_DESIGN + 10)),
+    );
+    const keepIds = new Set<string>();
+    const batch = writeBatch(db);
+
+    pages.forEach((page, index) => {
+      const safePageId = sanitizeDocId(page.id);
+      keepIds.add(safePageId);
+      const pageRef = doc(pagesColRef, safePageId);
+      batch.set(
+        pageRef,
         {
-          id: designId,
+          id: safePageId,
+          designId,
           userId: uid,
-          templateId: sanitizeDocId(design.templateId),
-          title: design.title.slice(0, 100) || 'Untitled Design',
-          category: design.category.slice(0, 64) || 'custom',
-          backgroundColor: validBgHex,
-          backgroundStyle: design.background.style,
-          elementCount: Math.min(200, design.elements.length),
-          textPreview,
-          createdAt: existingSnap.data().createdAt ?? serverTimestamp(),
+          name: (page.name || `Page ${index + 1}`).slice(0, 80),
+          order: index,
+          aspectWidth: Math.max(1, Math.min(100, Math.round(page.aspectRatio?.width ?? 3))),
+          aspectHeight: Math.max(1, Math.min(100, Math.round(page.aspectRatio?.height ?? 4))),
+          backgroundColor: validHex(page.background.color, '#FFFFFF'),
+          backgroundAccentColor: validHex(page.background.accentColor, '#E6F0FB'),
+          backgroundStyle: page.background.style,
+          elementsJson: sanitizeElementsForFirestore(page.elements),
+          audioJson: sanitizeAudioForFirestore(page.audio),
           updatedAt: serverTimestamp(),
         },
         {merge: false},
       );
-    } else {
-      await setDoc(docRef, {
-        id: designId,
-        userId: uid,
-        templateId: sanitizeDocId(design.templateId),
-        title: design.title.slice(0, 100) || 'Untitled Design',
-        category: design.category.slice(0, 64) || 'custom',
-        backgroundColor: validBgHex,
-        backgroundStyle: design.background.style,
-        elementCount: Math.min(200, design.elements.length),
-        textPreview,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    });
+
+    existingPagesSnap.forEach((snap) => {
+      if (!keepIds.has(snap.id)) {
+        batch.delete(snap.ref);
+      }
+    });
+
+    await batch.commit();
     return {synced: true};
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -166,6 +248,96 @@ export async function syncDesignMetadataToFirestore(
       }
     }
     return {synced: false, reason: 'offline'};
+  }
+}
+
+/**
+ * Loads persisted multi-page metadata + pages subcollection from Firestore when signed in.
+ */
+export async function loadDesignFromFirestore(
+  templateId: string,
+): Promise<{
+  pages: CanvasPage[];
+  activePageId?: string;
+  audioScope?: AudioScope;
+  updatedAt: string;
+} | null> {
+  const uid = auth.currentUser?.uid;
+  if (!isFirebaseConfigured || !uid) return null;
+
+  const designId = sanitizeDocId(`${uid}_${templateId}`);
+  const docRef = doc(db, DESIGNS_COLLECTION, designId);
+  try {
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+
+    const pagesColRef = collection(db, DESIGNS_COLLECTION, designId, PAGES_SUBCOLLECTION);
+    const pagesSnap = await getDocs(
+      query(pagesColRef, where('userId', '==', uid), limit(MAX_PAGES_PER_DESIGN)),
+    );
+    if (pagesSnap.empty) return null;
+
+    const loadedPages: CanvasPage[] = [];
+    pagesSnap.forEach((pSnap) => {
+      const p = pSnap.data();
+      let elements: CanvasElement[] = [];
+      let audio: AudioConfig = normalizeAudioConfig({
+        trackId: null,
+        title: null,
+        src: null,
+        isUploaded: false,
+        volume: 0.8,
+        durationLabel: 'Muted',
+      });
+      try {
+        const parsedEl = JSON.parse(String(p.elementsJson ?? '[]'));
+        if (Array.isArray(parsedEl)) elements = parsedEl as CanvasElement[];
+      } catch {
+        elements = [];
+      }
+      try {
+        const parsedAudio = JSON.parse(String(p.audioJson ?? '{}'));
+        if (parsedAudio && typeof parsedAudio === 'object') {
+          audio = normalizeAudioConfig({...audio, ...(parsedAudio as Partial<AudioConfig>)});
+        }
+      } catch {
+        // Use fallback muted audio
+      }
+
+      loadedPages.push({
+        id: String(p.id ?? pSnap.id),
+        name: String(p.name ?? 'Page'),
+        order: typeof p.order === 'number' ? p.order : loadedPages.length,
+        aspectRatio: {
+          width: typeof p.aspectWidth === 'number' ? p.aspectWidth : 3,
+          height: typeof p.aspectHeight === 'number' ? p.aspectHeight : 4,
+        },
+        background: {
+          color: validHex(String(p.backgroundColor ?? '#FFFFFF'), '#FFFFFF'),
+          accentColor: validHex(String(p.backgroundAccentColor ?? '#E6F0FB'), '#E6F0FB'),
+          style: (['solid', 'bokeh', 'gradient', 'pastel-dots'].includes(String(p.backgroundStyle))
+            ? String(p.backgroundStyle)
+            : 'solid') as BackgroundStyleKind,
+        },
+        elements,
+        audio,
+      });
+    });
+
+    loadedPages.sort((a, b) => a.order - b.order);
+    const ts = data.updatedAt && typeof data.updatedAt.toDate === 'function'
+      ? data.updatedAt.toDate().toISOString()
+      : new Date(0).toISOString();
+
+    return {
+      pages: loadedPages,
+      activePageId: typeof data.activePageId === 'string' ? data.activePageId : loadedPages[0]?.id,
+      audioScope: data.audioScope === 'per-page' ? 'per-page' : 'continuous',
+      updatedAt: ts,
+    };
+  } catch {
+    return null;
   }
 }
 

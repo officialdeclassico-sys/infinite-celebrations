@@ -1,10 +1,22 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useAuth} from '../../context/AuthContext';
 import {
+  loadDesignFromFirestore,
   saveLocalEditorDesign,
   syncDesignMetadataToFirestore,
 } from '../../lib/editorRepository';
 import {exportDesignFromElement} from '../../utils/editorExport';
+import {
+  addNewDocumentPage,
+  commitActivePageSnapshot,
+  deleteDocumentPage,
+  duplicateDocumentPage,
+  ensureDocumentPages,
+  getPagesList,
+  reorderDocumentPages,
+  selectDocumentPage,
+  setDocumentAudioScope,
+} from '../../utils/editorPages';
 import {
   applyBackgroundColorToDocument,
   applyElementColorToDocument,
@@ -13,6 +25,7 @@ import {
 } from '../../utils/editorPresets';
 import type {
   AudioConfig,
+  AudioScope,
   CanvasElement,
   DesignDocument,
   EditorTab,
@@ -29,6 +42,7 @@ import {DownloadManager} from './DownloadManager';
 import {EditDrawer} from './EditDrawer';
 import {EditorBottomNavigation} from './EditorBottomNavigation';
 import {EditorHeader} from './EditorHeader';
+import {PageSelector} from './PageSelector';
 import {PhotoPanel} from './PhotoPanel';
 import {PreviewPanel} from './PreviewPanel';
 import {useUndoRedoManager} from './UndoRedoManager';
@@ -40,6 +54,11 @@ interface TemplateEditorProps {
   onSavedMoment?: () => void;
 }
 
+function getDefaultSelectedElementId(doc: DesignDocument): string | null {
+  const firstHeadline = doc.elements.find((e) => e.type === 'text' && e.id === 'txt-headline');
+  return firstHeadline?.id ?? doc.elements.find((e) => e.type === 'text')?.id ?? null;
+}
+
 export const TemplateEditor: React.FC<TemplateEditorProps> = ({
   initialDocument,
   onBack,
@@ -47,14 +66,29 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
   const {user} = useAuth();
   const userId = user?.uid ?? null;
 
-  const history = useUndoRedoManager<DesignDocument>(initialDocument, 45);
+  const normalizedInitial = useMemo(
+    () => ensureDocumentPages(initialDocument),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [initialDocument.templateId],
+  );
+
+  const history = useUndoRedoManager<DesignDocument>(normalizedInitial, 45);
   const docState = history.value;
 
-  const [activeTab, setActiveTab] = useState<EditorTab>('edit');
-  const [selectedElementId, setSelectedElementId] = useState<string | null>(() => {
-    const firstText = initialDocument.elements.find((e) => e.type === 'text' && e.id === 'txt-headline');
-    return firstText?.id ?? initialDocument.elements.find((e) => e.type === 'text')?.id ?? null;
-  });
+  const pages = useMemo(() => getPagesList(docState), [docState]);
+  const activePageId = docState.activePageId ?? pages[0]?.id ?? 'page-1';
+  const activePageIndex = Math.max(
+    0,
+    pages.findIndex((p) => p.id === activePageId),
+  );
+  const activePageNumber = activePageIndex + 1;
+  const audioScope: AudioScope = docState.audioScope ?? 'continuous';
+
+  const [activeTab, setActiveTab] = useState<EditorTab | null>(null);
+  const [isPageSelectorOpen, setIsPageSelectorOpen] = useState(false);
+  const [selectedElementId, setSelectedElementId] = useState<string | null>(() =>
+    getDefaultSelectedElementId(normalizedInitial),
+  );
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [isDownloadOpen, setIsDownloadOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -66,30 +100,59 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'offline' | null>('saved');
 
   const canvasExportRef = useRef<HTMLDivElement | null>(null);
-  const lastAutosaveVersionRef = useRef<string>(initialDocument.updatedAt);
+  const lastAutosaveVersionRef = useRef<string>(normalizedInitial.updatedAt);
 
   // Sync reset only when switching to a completely different template ID
   useEffect(() => {
-    history.reset(initialDocument);
-    setSelectedElementId(
-      initialDocument.elements.find((e) => e.id === 'txt-headline')?.id ??
-        initialDocument.elements.find((e) => e.type === 'text')?.id ??
-        null,
-    );
+    const nextDoc = ensureDocumentPages(initialDocument);
+    history.reset(nextDoc);
+    setSelectedElementId(getDefaultSelectedElementId(nextDoc));
     setEditingTextId(null);
-    lastAutosaveVersionRef.current = initialDocument.updatedAt;
+    setActiveTab(null);
+    setIsPageSelectorOpen(false);
+    lastAutosaveVersionRef.current = nextDoc.updatedAt;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialDocument.templateId]);
+
+  // Hydrate persisted multi-page collection from Firestore when signed in (only if cloud is newer)
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    void loadDesignFromFirestore(initialDocument.templateId).then((cloudDoc) => {
+      if (cancelled || !cloudDoc || !cloudDoc.pages || cloudDoc.pages.length === 0) return;
+      const localTs = Date.parse(lastAutosaveVersionRef.current) || 0;
+      const cloudTs = Date.parse(cloudDoc.updatedAt) || 0;
+      // Only hydrate if local has never been modified during this session and cloud is strictly newer
+      if (cloudTs > localTs + 1500 && docState.updatedAt === lastAutosaveVersionRef.current) {
+        const merged = ensureDocumentPages({
+          ...docState,
+          pages: cloudDoc.pages,
+          activePageId: cloudDoc.activePageId ?? cloudDoc.pages[0].id,
+          audioScope: cloudDoc.audioScope ?? docState.audioScope,
+          updatedAt: cloudDoc.updatedAt,
+        });
+        history.reset(merged);
+        saveLocalEditorDesign(merged, userId);
+        lastAutosaveVersionRef.current = merged.updatedAt;
+        setSelectedElementId(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, initialDocument.templateId]);
 
   // Debounced autosave (localStorage immediately after 1s + Firestore metadata when signed in)
   useEffect(() => {
     if (docState.updatedAt === lastAutosaveVersionRef.current) return;
     setSaveStatus('saving');
     const timer = window.setTimeout(() => {
-      const localSaved = saveLocalEditorDesign(docState, userId);
+      const synced = commitActivePageSnapshot(docState);
+      const localSaved = saveLocalEditorDesign(synced, userId);
       lastAutosaveVersionRef.current = docState.updatedAt;
       if (userId) {
-        void syncDesignMetadataToFirestore(docState).then((res) => {
+        void syncDesignMetadataToFirestore(synced).then((res) => {
           setSaveStatus(res.synced ? 'saved' : 'offline');
         });
       } else {
@@ -102,27 +165,18 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
   const selectedElement =
     docState.elements.find((el) => el.id === selectedElementId) ?? null;
 
-  const touchDoc = useCallback((next: DesignDocument): DesignDocument => ({
-    ...next,
-    updatedAt: new Date().toISOString(),
-  }), []);
+  const touchAndSyncPage = useCallback((next: DesignDocument): DesignDocument => {
+    const synced = commitActivePageSnapshot(next);
+    return {
+      ...synced,
+      updatedAt: new Date().toISOString(),
+    };
+  }, []);
 
   const handlePreviewUpdate = useCallback(
     (id: string, patch: Partial<CanvasElement>) => {
-      history.preview((prev) => ({
-        ...prev,
-        elements: prev.elements.map((el) =>
-          el.id === id ? ({...el, ...patch} as CanvasElement) : el,
-        ),
-      }));
-    },
-    [history],
-  );
-
-  const handleCommitUpdate = useCallback(
-    (id: string, patch: Partial<CanvasElement>) => {
-      history.commit((prev) =>
-        touchDoc({
+      history.preview((prev) =>
+        commitActivePageSnapshot({
           ...prev,
           elements: prev.elements.map((el) =>
             el.id === id ? ({...el, ...patch} as CanvasElement) : el,
@@ -130,7 +184,21 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         }),
       );
     },
-    [history, touchDoc],
+    [history],
+  );
+
+  const handleCommitUpdate = useCallback(
+    (id: string, patch: Partial<CanvasElement>) => {
+      history.commit((prev) =>
+        touchAndSyncPage({
+          ...prev,
+          elements: prev.elements.map((el) =>
+            el.id === id ? ({...el, ...patch} as CanvasElement) : el,
+          ),
+        }),
+      );
+    },
+    [history, touchAndSyncPage],
   );
 
   const handleUpdateText = useCallback(
@@ -165,44 +233,46 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
       zIndex: maxZ + 1,
     });
     history.commit((prev) =>
-      touchDoc({
+      touchAndSyncPage({
         ...prev,
         elements: [...prev.elements, newEl],
       }),
     );
     setSelectedElementId(id);
     setEditingTextId(id);
-  }, [docState.elements, history, touchDoc]);
+  }, [docState.elements, history, touchAndSyncPage]);
 
   const handleApplyTextColor = useCallback(
     (hex: string) => {
       history.commit((prev) =>
-        applyTextColorToDocument(prev, selectedElementId, hex),
+        touchAndSyncPage(applyTextColorToDocument(prev, selectedElementId, hex)),
       );
     },
-    [history, selectedElementId],
+    [history, selectedElementId, touchAndSyncPage],
   );
 
   const handleApplyElementColor = useCallback(
     (hex: string) => {
       history.commit((prev) =>
-        applyElementColorToDocument(prev, selectedElementId, hex),
+        touchAndSyncPage(applyElementColorToDocument(prev, selectedElementId, hex)),
       );
     },
-    [history, selectedElementId],
+    [history, selectedElementId, touchAndSyncPage],
   );
 
   const handleApplyBackgroundColor = useCallback(
     (hex: string) => {
-      history.commit((prev) => applyBackgroundColorToDocument(prev, hex));
+      history.commit((prev) =>
+        touchAndSyncPage(applyBackgroundColorToDocument(prev, hex)),
+      );
     },
-    [history],
+    [history, touchAndSyncPage],
   );
 
   const handleDeleteElement = useCallback(
     (id: string) => {
       history.commit((prev) =>
-        touchDoc({
+        touchAndSyncPage({
           ...prev,
           elements: prev.elements.filter((el) => el.id !== id),
         }),
@@ -210,7 +280,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
       setSelectedElementId((curr) => (curr === id ? null : curr));
       setEditingTextId((curr) => (curr === id ? null : curr));
     },
-    [history, touchDoc],
+    [history, touchAndSyncPage],
   );
 
   const handleDuplicateElement = useCallback(
@@ -229,14 +299,14 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         locked: false,
       };
       history.commit((prev) =>
-        touchDoc({
+        touchAndSyncPage({
           ...prev,
           elements: [...prev.elements, cloned],
         }),
       );
       setSelectedElementId(copyId);
     },
-    [docState.elements, history, touchDoc],
+    [docState.elements, history, touchAndSyncPage],
   );
 
   const handleBringForward = useCallback(
@@ -272,7 +342,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         borderRadius: 6,
       };
       history.commit((prev) =>
-        touchDoc({
+        touchAndSyncPage({
           ...prev,
           elements: [...prev.elements, newImage],
           uploadedAssets: [asset, ...prev.uploadedAssets.slice(0, 19)],
@@ -280,13 +350,13 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
       );
       setSelectedElementId(imgId);
     },
-    [docState.elements, history, touchDoc],
+    [docState.elements, history, touchAndSyncPage],
   );
 
   const handleReplaceImage = useCallback(
     (imageId: string, src: string, alt: string) => {
       history.commit((prev) =>
-        touchDoc({
+        touchAndSyncPage({
           ...prev,
           elements: prev.elements.map((el) =>
             el.id === imageId && el.type === 'image' ? {...el, src, alt} : el,
@@ -294,7 +364,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         }),
       );
     },
-    [history, touchDoc],
+    [history, touchAndSyncPage],
   );
 
   const handleAddVideo = useCallback(
@@ -321,7 +391,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         borderRadius: 10,
       };
       history.commit((prev) =>
-        touchDoc({
+        touchAndSyncPage({
           ...prev,
           elements: [...prev.elements, newVideo],
           uploadedAssets: [asset, ...prev.uploadedAssets.slice(0, 19)],
@@ -329,26 +399,91 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
       );
       setSelectedElementId(vidId);
     },
-    [docState.elements, history, touchDoc],
+    [docState.elements, history, touchAndSyncPage],
+  );
+
+  const handleReplaceVideo = useCallback(
+    (videoId: string, src: string, name: string) => {
+      history.commit((prev) =>
+        touchAndSyncPage({
+          ...prev,
+          elements: prev.elements.map((el) =>
+            el.id === videoId && el.type === 'video'
+              ? {...el, src, name, nameLabel: name}
+              : el,
+          ),
+        }),
+      );
+    },
+    [history, touchAndSyncPage],
   );
 
   const handleUpdateAudio = useCallback(
     (audio: AudioConfig) => {
-      history.commit((prev) => touchDoc({...prev, audio}));
+      history.commit((prev) => touchAndSyncPage({...prev, audio}));
     },
-    [history, touchDoc],
+    [history, touchAndSyncPage],
+  );
+
+  const handleChangeAudioScope = useCallback(
+    (scope: AudioScope) => {
+      history.commit((prev) => setDocumentAudioScope(prev, scope));
+    },
+    [history],
   );
 
   const handleAddAudioAsset = useCallback(
     (asset: UploadedMediaAsset) => {
       history.commit((prev) =>
-        touchDoc({
+        touchAndSyncPage({
           ...prev,
           uploadedAssets: [asset, ...prev.uploadedAssets.slice(0, 19)],
         }),
       );
     },
-    [history, touchDoc],
+    [history, touchAndSyncPage],
+  );
+
+  // Multi-page handlers
+  const handleSelectPage = useCallback(
+    (pageId: string) => {
+      if (pageId === activePageId) return;
+      setEditingTextId(null);
+      setSelectedElementId(null);
+      history.commit((prev) => selectDocumentPage(prev, pageId));
+    },
+    [activePageId, history],
+  );
+
+  const handleAddPage = useCallback(() => {
+    setEditingTextId(null);
+    setSelectedElementId(null);
+    history.commit((prev) => addNewDocumentPage(prev).document);
+  }, [history]);
+
+  const handleDuplicatePage = useCallback(
+    (pageId: string) => {
+      setEditingTextId(null);
+      setSelectedElementId(null);
+      history.commit((prev) => duplicateDocumentPage(prev, pageId).document);
+    },
+    [history],
+  );
+
+  const handleDeletePage = useCallback(
+    (pageId: string) => {
+      setEditingTextId(null);
+      setSelectedElementId(null);
+      history.commit((prev) => deleteDocumentPage(prev, pageId));
+    },
+    [history],
+  );
+
+  const handleReorderPages = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      history.commit((prev) => reorderDocumentPages(prev, fromIndex, toIndex));
+    },
+    [history],
   );
 
   const handleExport = useCallback(
@@ -360,20 +495,23 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
       setEditingTextId(null);
 
       // Save latest changes immediately on export
-      saveLocalEditorDesign(docState, userId);
+      const synced = commitActivePageSnapshot(docState);
+      saveLocalEditorDesign(synced, userId);
 
       // Wait one paint so selection border is cleanly hidden by data-export-ignore
       await new Promise((r) => window.requestAnimationFrame(() => r(undefined)));
+      const fileNameBase =
+        pages.length > 1 ? `${docState.title}-page-${activePageNumber}` : docState.title;
       const result = await exportDesignFromElement({
         node,
-        fileNameBase: docState.title,
+        fileNameBase,
         format,
         quality,
       });
       setExportResult(result);
       setIsExporting(false);
     },
-    [docState, userId],
+    [activePageNumber, docState, pages.length, userId],
   );
 
   // Keyboard shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Delete, Escape)
@@ -404,8 +542,10 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
       if (e.key === 'Escape') {
         if (isDownloadOpen) {
           setIsDownloadOpen(false);
-        } else if (activeTab === 'preview') {
-          setActiveTab('edit');
+        } else if (activeTab !== null) {
+          setActiveTab(null);
+        } else if (isPageSelectorOpen) {
+          setIsPageSelectorOpen(false);
         } else {
           setEditingTextId(null);
           setSelectedElementId(null);
@@ -431,9 +571,14 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
     handleDeleteElement,
     history,
     isDownloadOpen,
+    isPageSelectorOpen,
     selectedElement?.locked,
     selectedElementId,
   ]);
+
+  const handleSelectTab = useCallback((tab: EditorTab) => {
+    setActiveTab((prev) => (prev === tab ? null : tab));
+  }, []);
 
   const handleOpenDownload = () => {
     setExportResult(null);
@@ -453,15 +598,15 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         canRedo={history.canRedo}
         saveStatus={saveStatus}
         onBack={() => {
-          saveLocalEditorDesign(docState, userId);
+          saveLocalEditorDesign(commitActivePageSnapshot(docState), userId);
           onBack();
         }}
         onUndo={history.undo}
         onRedo={history.redo}
       />
 
-      {/* Dynamic Canvas Workspace (always stays visible above attached drawer) */}
-      <main className="flex min-h-0 flex-1 items-center justify-center overflow-hidden px-3 py-1 sm:py-2.5">
+      {/* 1. Dynamic Canvas Workspace */}
+      <main className="flex min-h-0 flex-1 items-center justify-center overflow-hidden px-3 py-1 sm:py-2">
         <DesignCanvas
           document={docState}
           selectedElementId={selectedElementId}
@@ -483,11 +628,12 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         />
       </main>
 
-      {/* Attached Bottom Drawer / Contextual Tool Panel (flush directly above bottom nav) */}
+      {/* Contextual Editing Drawer (closed by default; opens above page selector when active) */}
       {activeTab === 'edit' ? (
         <EditDrawer
           document={docState}
           selectedElement={selectedElement}
+          onClose={() => setActiveTab(null)}
           onAddTextBox={handleAddTextBox}
           onUpdateText={handleUpdateText}
           onApplyTextColor={handleApplyTextColor}
@@ -500,10 +646,13 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         <PhotoPanel
           document={docState}
           selectedImage={selectedElement?.type === 'image' ? selectedElement : null}
+          onSelectImage={setSelectedElementId}
           onAddImage={handleAddImage}
           onReplaceImage={handleReplaceImage}
           onUpdateImage={(id, patch) => handleCommitUpdate(id, patch)}
           onDeleteImage={handleDeleteElement}
+          isOpen={activeTab === 'photo'}
+          onClose={() => setActiveTab(null)}
         />
       ) : null}
 
@@ -511,24 +660,46 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         <VideoPanel
           document={docState}
           selectedVideo={selectedElement?.type === 'video' ? selectedElement : null}
+          onSelectVideo={setSelectedElementId}
           onAddVideo={handleAddVideo}
+          onReplaceVideo={handleReplaceVideo}
           onUpdateVideo={(id, patch) => handleCommitUpdate(id, patch)}
           onDeleteVideo={handleDeleteElement}
+          isOpen={activeTab === 'video'}
+          onClose={() => setActiveTab(null)}
         />
       ) : null}
 
       {activeTab === 'audio' ? (
         <AudioPanel
           document={docState}
+          activePageNumber={activePageNumber}
+          pageCount={pages.length}
+          audioScope={audioScope}
+          onChangeAudioScope={handleChangeAudioScope}
           onUpdateAudio={handleUpdateAudio}
           onAddAudioAsset={handleAddAudioAsset}
+          onClose={() => setActiveTab(null)}
         />
       ) : null}
 
-      {/* Fixed Flush Bottom Navigation */}
+      {/* 2. Collapsible Multi-page Canvas Thumbnail Selector (collapsed by default, chevron at right corner above bottom nav) */}
+      <PageSelector
+        pages={pages}
+        activePageId={activePageId}
+        isExpanded={isPageSelectorOpen}
+        onToggleExpanded={() => setIsPageSelectorOpen((prev) => !prev)}
+        onSelectPage={handleSelectPage}
+        onAddPage={handleAddPage}
+        onDuplicatePage={handleDuplicatePage}
+        onDeletePage={handleDeletePage}
+        onReorderPages={handleReorderPages}
+      />
+
+      {/* 3. Fixed Flush Bottom Navigation */}
       <EditorBottomNavigation
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         onOpenDownload={handleOpenDownload}
         isExporting={isExporting}
       />
@@ -542,13 +713,23 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         />
       ) : null}
 
-      {/* Download / Export Modal */}
+      {/* Publish Your Celebration / Export Modal */}
       {isDownloadOpen ? (
         <DownloadManager
+          document={commitActivePageSnapshot(docState)}
           title={docState.title}
+          activePageNumber={activePageNumber}
+          pageCount={pages.length}
+          audio={docState.audio}
           isExporting={isExporting}
           lastResult={exportResult}
           onExport={(format, quality) => void handleExport(format, quality)}
+          onSaveBeforePublish={() => {
+            saveLocalEditorDesign(commitActivePageSnapshot(docState), userId);
+          }}
+          onOpenPublished={(slug) => {
+            window.location.hash = `c/${encodeURIComponent(slug)}`;
+          }}
           onClose={() => setIsDownloadOpen(false)}
         />
       ) : null}

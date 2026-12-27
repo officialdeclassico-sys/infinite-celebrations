@@ -1,5 +1,12 @@
 import React, {useRef, useState} from 'react';
-import {ImagePlus, RefreshCw, Trash2, Upload} from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  ImagePlus,
+  RefreshCw,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import {uploadEditorMediaAsset} from '../../lib/editorRepository';
 import type {
   DesignDocument,
@@ -11,30 +18,35 @@ import type {
 interface PhotoPanelProps {
   document: DesignDocument;
   selectedImage: ImageElement | null;
+  onSelectImage?: (imageId: string) => void;
   onAddImage: (asset: UploadedMediaAsset) => void;
   onReplaceImage: (imageId: string, src: string, alt: string) => void;
   onUpdateImage: (imageId: string, patch: Partial<ImageElement>) => void;
   onDeleteImage: (imageId: string) => void;
+  isOpen?: boolean;
+  onClose?: () => void;
 }
 
 export const PhotoPanel: React.FC<PhotoPanelProps> = ({
   document,
   selectedImage,
+  onSelectImage,
   onAddImage,
   onReplaceImage,
   onUpdateImage,
   onDeleteImage,
+  isOpen = true,
+  onClose,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const activeImage =
-    selectedImage ??
-    document.elements.find((el): el is ImageElement => el.type === 'image') ??
-    null;
-
+  const pageImages = document.elements.filter(
+    (el): el is ImageElement => el.type === 'image',
+  );
+  const activeImage = selectedImage ?? pageImages[0] ?? null;
   const photoAssets = document.uploadedAssets.filter((a) => a.kind === 'image');
 
   const handleFile = async (file: File | undefined, replaceTargetId?: string) => {
@@ -64,12 +76,18 @@ export const PhotoPanel: React.FC<PhotoPanelProps> = ({
   return (
     <section
       aria-label="Photo tools"
-      className="editor-drawer w-full max-h-[42dvh] shrink-0 overflow-y-auto rounded-t-[20px] px-3.5 pb-3 pt-3 sm:px-5"
+      className="editor-drawer w-full max-h-[38dvh] shrink-0 overflow-y-auto rounded-t-[20px] px-3 pb-7 pt-2 sm:max-h-[40dvh] sm:px-4"
     >
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-2.5">
+        {/* Header Row — matches Audio Editor header arrangement */}
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[13px] font-extrabold text-[#0851C9]">Photos</h2>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-[12.5px] font-extrabold text-[#0851C9] truncate">
+              Photo
+            </h2>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
             <input
               ref={inputRef}
               type="file"
@@ -80,36 +98,42 @@ export const PhotoPanel: React.FC<PhotoPanelProps> = ({
                 e.target.value = '';
               }}
             />
+            <input
+              ref={replaceInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                if (activeImage) {
+                  void handleFile(e.target.files?.[0], activeImage.id);
+                } else {
+                  void handleFile(e.target.files?.[0]);
+                }
+                e.target.value = '';
+              }}
+            />
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
-              className="editor-add-text-btn inline-flex h-[32px] items-center gap-1.5 rounded-[8px] px-3 text-[11.5px] font-extrabold"
+              className="editor-add-text-btn inline-flex h-[28px] items-center gap-1 rounded-[7px] px-2.5 text-[11px] font-extrabold"
             >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              Add Photo
+              <Upload className="h-3 w-3" aria-hidden="true" />
+              Upload Photo
             </button>
-
-            {activeImage ? (
-              <>
-                <input
-                  ref={replaceInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    void handleFile(e.target.files?.[0], activeImage.id);
-                    e.target.value = '';
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => replaceInputRef.current?.click()}
-                  className="editor-format-btn inline-flex h-[32px] items-center gap-1 rounded-[8px] px-2.5 text-[11.5px] font-bold"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Replace
-                </button>
-              </>
+            {onClose ? (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-expanded={isOpen}
+                aria-label={isOpen ? 'Close photo drawer' : 'Open photo drawer'}
+                className="editor-format-btn flex h-[28px] w-[28px] items-center justify-center rounded-[7px]"
+              >
+                {isOpen ? (
+                  <ChevronUp className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-4 w-4" strokeWidth={2.5} aria-hidden="true" />
+                )}
+              </button>
             ) : null}
           </div>
         </div>
@@ -134,6 +158,7 @@ export const PhotoPanel: React.FC<PhotoPanelProps> = ({
           </p>
         ) : null}
 
+        {/* Active photo editing controls — always visible when Photo panel is open */}
         {activeImage ? (
           <div className="rounded-[12px] border border-[#D4E6FA] bg-white/80 p-2.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -148,18 +173,28 @@ export const PhotoPanel: React.FC<PhotoPanelProps> = ({
                     {activeImage.name}
                   </p>
                   <p className="text-[10.5px] font-medium text-[#4C6282]">
-                    Adjust fit, crop focus &amp; opacity
+                    Adjust fit, crop focus &amp; opacity • Drag to reposition
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                aria-label="Delete photo"
-                onClick={() => onDeleteImage(activeImage.id)}
-                className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FECACA]"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => replaceInputRef.current?.click()}
+                  className="editor-format-btn inline-flex h-8 items-center gap-1 rounded-[8px] px-2 text-[11px] font-bold"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Replace
+                </button>
+                <button
+                  type="button"
+                  aria-label="Delete photo"
+                  onClick={() => onDeleteImage(activeImage.id)}
+                  className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FECACA]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             {/* Fit mode */}
@@ -240,35 +275,102 @@ export const PhotoPanel: React.FC<PhotoPanelProps> = ({
             </div>
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-[#A8C9EE] bg-white/60 py-5 text-center">
+          <div className="flex flex-col items-center justify-center rounded-[12px] border border-dashed border-[#A8C9EE] bg-white/60 py-4 text-center">
             <ImagePlus className="h-6 w-6 text-[#128DF0]" aria-hidden="true" />
             <p className="mt-1 text-[12px] font-bold text-[#102342]">No photo selected</p>
             <p className="text-[11px] font-medium text-[#4C6282]">Upload a photo from your device.</p>
           </div>
         )}
 
-        {photoAssets.length > 0 ? (
-          <div>
-            <p className="mb-1.5 text-[11px] font-bold text-[#0A58CC]">Your Uploaded Photos</p>
-            <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-              {photoAssets.map((asset) => (
+        {/* Manage Photos & My Uploads */}
+        <div className="space-y-2.5">
+            {/* Manage Photos on this page */}
+            {pageImages.length > 0 ? (
+              <div className="rounded-[11px] border border-[#D4E6FA] bg-white/75 p-2">
+                <p className="mb-1.5 text-[11px] font-bold text-[#0A58CC]">
+                  Manage Photos on This Page ({pageImages.length})
+                </p>
+                <div className="space-y-1.5">
+                  {pageImages.map((img) => {
+                    const isSelected = activeImage?.id === img.id;
+                    return (
+                      <div
+                        key={img.id}
+                        className={`flex items-center justify-between gap-2 rounded-[8px] px-2 py-1.5 ${
+                          isSelected ? 'bg-[#DCEEFF]' : 'bg-[#F4F9FF]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectImage?.(img.id)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        >
+                          <img
+                            src={img.src}
+                            alt={img.alt}
+                            className="h-8 w-8 shrink-0 rounded-[6px] border border-[#CFE2F7] object-cover"
+                          />
+                          <span className="truncate text-[11.5px] font-semibold text-[#102342]">
+                            {img.name}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteImage(img.id)}
+                          aria-label={`Remove ${img.name}`}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FECACA]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            {/* My Uploads library */}
+            <div className="rounded-[11px] border border-[#D4E6FA] bg-white/75 p-2">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <p className="text-[11px] font-bold text-[#0A58CC]">My Uploads</p>
                 <button
-                  key={asset.id}
                   type="button"
                   onClick={() =>
                     activeImage
-                      ? onReplaceImage(activeImage.id, asset.url, asset.name)
-                      : onAddImage(asset)
+                      ? replaceInputRef.current?.click()
+                      : inputRef.current?.click()
                   }
-                  className="h-12 w-12 shrink-0 overflow-hidden rounded-[8px] border border-[#CFE2F7] shadow-sm"
-                  title={`Use ${asset.name}`}
+                  className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0B7AF4] hover:text-[#0851C9]"
                 >
-                  <img src={asset.url} alt={asset.name} className="h-full w-full object-cover" />
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  {activeImage ? 'Replace Photo' : 'Add Photo'}
                 </button>
-              ))}
+              </div>
+              {photoAssets.length > 0 ? (
+                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                  {photoAssets.map((asset) => (
+                    <button
+                      key={asset.id}
+                      type="button"
+                      onClick={() =>
+                        activeImage
+                          ? onReplaceImage(activeImage.id, asset.url, asset.name)
+                          : onAddImage(asset)
+                      }
+                      className="h-12 w-12 shrink-0 overflow-hidden rounded-[8px] border border-[#CFE2F7] shadow-sm hover:border-[#0B7AF4]"
+                      title={`Use ${asset.name}`}
+                    >
+                      <img src={asset.url} alt={asset.name} className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] font-medium text-[#4C6282]">
+                  Uploaded photos will appear here for quick reuse across pages.
+                </p>
+              )}
             </div>
-          </div>
-        ) : null}
+        </div>
       </div>
     </section>
   );

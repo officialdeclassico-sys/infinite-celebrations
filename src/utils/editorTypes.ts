@@ -92,13 +92,34 @@ export interface BackgroundConfig {
   style: BackgroundStyleKind;
 }
 
+export type AudioScope = 'continuous' | 'per-page';
+
 export interface AudioConfig {
   trackId: string | null;
   title: string | null;
   src: string | null; // null when using built-in synth track
   isUploaded: boolean;
   volume: number; // 0..1
+  muted?: boolean;
+  loop?: boolean;
   durationLabel: string;
+  durationSec?: number;
+  trimStartSec?: number;
+  trimEndSec?: number;
+  fadeInSec?: number;
+  fadeOutSec?: number;
+  playbackStartOffsetSec?: number;
+  waveformPeaks?: number[];
+}
+
+export interface CanvasPage {
+  id: string;
+  name: string;
+  order: number;
+  aspectRatio: {width: number; height: number};
+  background: BackgroundConfig;
+  elements: CanvasElement[];
+  audio: AudioConfig;
 }
 
 export interface UploadedMediaAsset {
@@ -118,9 +139,15 @@ export interface DesignDocument {
   title: string;
   category: string;
   aspectRatio: {width: number; height: number};
+  /** Always mirrors the active page's background for backwards compatibility */
   background: BackgroundConfig;
+  /** Always mirrors the active page's elements for backwards compatibility */
   elements: CanvasElement[];
+  /** Global soundtrack when audioScope === 'continuous', or mirrors active page audio */
   audio: AudioConfig;
+  audioScope?: AudioScope;
+  pages?: CanvasPage[];
+  activePageId?: string;
   uploadedAssets: UploadedMediaAsset[];
   updatedAt: string;
   ownerId: string | null;
@@ -136,6 +163,8 @@ export interface DesignMetadataSummary {
   backgroundColor: string;
   backgroundStyle: BackgroundStyleKind;
   elementCount: number;
+  pageCount?: number;
+  audioScope?: AudioScope;
   textPreview: string;
   thumbnailUrl?: string;
   updatedAt: string;

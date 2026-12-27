@@ -1,5 +1,6 @@
 import React from 'react';
 import {ChevronLeft, Redo2, Undo2} from 'lucide-react';
+import {NeumorphicPressable} from '../NeumorphicPressable';
 
 interface EditorHeaderProps {
   title: string;
@@ -23,14 +24,17 @@ export const EditorHeader: React.FC<EditorHeaderProps> = ({
   return (
     <header className="flex h-[54px] shrink-0 items-center justify-between gap-2 px-3 sm:h-[58px] sm:px-5">
       <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-        <button
-          type="button"
-          onClick={onBack}
+        <NeumorphicPressable
+          onActivate={onBack}
           aria-label="Go back"
-          className="editor-icon-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full sm:h-10 sm:w-10"
+          className="page-header-back-btn neu-interactive shrink-0"
         >
-          <ChevronLeft className="h-5 w-5" strokeWidth={2.6} aria-hidden="true" />
-        </button>
+          <ChevronLeft
+            className="page-header-back-icon"
+            strokeWidth={2.5}
+            aria-hidden="true"
+          />
+        </NeumorphicPressable>
 
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[16px] font-extrabold leading-tight tracking-[-0.015em] text-[#0851C9] sm:text-[18px]">

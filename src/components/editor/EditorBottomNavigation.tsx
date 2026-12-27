@@ -3,7 +3,7 @@ import {Download, Eye, Image as ImageIcon, Music, Pencil, Video} from 'lucide-re
 import type {EditorTab} from '../../utils/editorTypes';
 
 interface EditorBottomNavigationProps {
-  activeTab: EditorTab;
+  activeTab: EditorTab | null;
   onSelectTab: (tab: EditorTab) => void;
   onOpenDownload: () => void;
   isExporting?: boolean;

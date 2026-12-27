@@ -435,6 +435,9 @@ service cloud.firestore {
           'backgroundColor',
           'backgroundStyle',
           'elementCount',
+          'pageCount',
+          'activePageId',
+          'audioScope',
           'textPreview',
           'thumbnailUrl',
           'createdAt',
@@ -460,11 +463,87 @@ service cloud.firestore {
         && data.elementCount is int
         && data.elementCount >= 0
         && data.elementCount <= 200
+        && (!('pageCount' in data) || (data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 20))
+        && (!('activePageId' in data) || isValidId(data.activePageId))
+        && (!('audioScope' in data) || (data.audioScope is string && data.audioScope in ['continuous', 'per-page']))
         && data.textPreview is string
         && data.textPreview.size() <= 240
         && (!('thumbnailUrl' in data) || isValidOptionalPhotoUrl(data.thumbnailUrl))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidTemplateDesignPage(data, designId, pageId) {
+      return data.keys().hasAll([
+          'id',
+          'designId',
+          'userId',
+          'name',
+          'order',
+          'aspectWidth',
+          'aspectHeight',
+          'backgroundColor',
+          'backgroundAccentColor',
+          'backgroundStyle',
+          'elementsJson',
+          'audioJson',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'designId',
+          'userId',
+          'name',
+          'order',
+          'aspectWidth',
+          'aspectHeight',
+          'backgroundColor',
+          'backgroundAccentColor',
+          'backgroundStyle',
+          'elementsJson',
+          'audioJson',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == pageId
+        && isValidId(data.designId)
+        && data.designId == designId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.order is int
+        && data.order >= 0
+        && data.order <= 19
+        && data.aspectWidth is int
+        && data.aspectWidth >= 1
+        && data.aspectWidth <= 100
+        && data.aspectHeight is int
+        && data.aspectHeight >= 1
+        && data.aspectHeight <= 100
+        && data.backgroundColor is string
+        && data.backgroundColor.size() >= 4
+        && data.backgroundColor.size() <= 16
+        && data.backgroundColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && data.backgroundAccentColor is string
+        && data.backgroundAccentColor.size() >= 4
+        && data.backgroundAccentColor.size() <= 16
+        && data.backgroundAccentColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && data.backgroundStyle is string
+        && data.backgroundStyle in ['solid', 'bokeh', 'gradient', 'pastel-dots']
+        && data.elementsJson is string
+        && data.elementsJson.size() >= 2
+        && data.elementsJson.size() <= 60000
+        && data.audioJson is string
+        && data.audioJson.size() >= 2
+        && data.audioJson.size() <= 4000
+        && data.updatedAt is timestamp;
+    }
+
+    function isParentDesignOwner(designId) {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/templateDesigns/$(designId)).data.userId == request.auth.uid;
     }
 
     // Customer saved template designs (metadata only) — strictly owner-isolated CRUD
@@ -493,12 +572,240 @@ service cloud.firestore {
           'backgroundColor',
           'backgroundStyle',
           'elementCount',
+          'pageCount',
+          'activePageId',
+          'audioScope',
           'textPreview',
           'thumbnailUrl',
           'updatedAt'
         ]);
 
       allow delete: if isValidId(designId) && isOwner(existing().userId);
+
+      // Subcollection storing individual independent canvas pages (strictly owner-isolated via Master Gate)
+      match /pages/{pageId} {
+        allow get: if isValidId(designId) && isValidId(pageId) && (isOwner(existing().userId) || isAdmin());
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+        allow create: if isValidId(designId)
+          && isValidId(pageId)
+          && isParentDesignOwner(designId)
+          && isValidTemplateDesignPage(incoming(), designId, pageId)
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(designId)
+          && isValidId(pageId)
+          && isParentDesignOwner(designId)
+          && isOwner(existing().userId)
+          && isValidTemplateDesignPage(incoming(), designId, pageId)
+          && incoming().id == existing().id
+          && incoming().designId == existing().designId
+          && incoming().userId == existing().userId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'order',
+            'aspectWidth',
+            'aspectHeight',
+            'backgroundColor',
+            'backgroundAccentColor',
+            'backgroundStyle',
+            'elementsJson',
+            'audioJson',
+            'updatedAt'
+          ]);
+
+        allow delete: if isValidId(designId) && isValidId(pageId) && isParentDesignOwner(designId) && isOwner(existing().userId);
+      }
+    }
+
+    function isValidSlug(slug) {
+      return slug is string
+        && slug.size() >= 3
+        && slug.size() <= 48
+        && slug.matches('^[a-z0-9]+(-[a-z0-9]+)*$');
+    }
+
+    function isPublicationOwner(slug) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/userPublications/$(slug))
+        && get(/databases/$(database)/documents/userPublications/$(slug)).data.userId == request.auth.uid;
+    }
+
+    function isPublicationOwnerAfter(slug) {
+      return isSignedIn()
+        && getAfter(/databases/$(database)/documents/userPublications/$(slug)).data.userId == request.auth.uid;
+    }
+
+    function isValidPublishedSlug(data, slug) {
+      return data.keys().hasAll(['slug', 'status', 'createdAt'])
+        && data.keys().hasOnly(['slug', 'status', 'createdAt', 'expiresAt'])
+        && isValidSlug(data.slug)
+        && data.slug == slug
+        && data.status is string
+        && data.status in ['reserved', 'published']
+        && data.createdAt is timestamp
+        && (!('expiresAt' in data) || data.expiresAt is timestamp);
+    }
+
+    function isValidUserPublication(data, slug) {
+      return data.keys().hasAll([
+          'slug',
+          'userId',
+          'designId',
+          'templateId',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug',
+          'userId',
+          'designId',
+          'templateId',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSlug(data.slug)
+        && data.slug == slug
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidId(data.designId)
+        && isValidId(data.templateId)
+        && data.status is string
+        && data.status in ['published', 'unpublished']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublishedCelebration(data, slug) {
+      return data.keys().hasAll([
+          'slug',
+          'title',
+          'category',
+          'audioScope',
+          'pagesJson',
+          'audioJson',
+          'pinEnabled',
+          'isPublished',
+          'publishedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug',
+          'title',
+          'category',
+          'audioScope',
+          'pagesJson',
+          'audioJson',
+          'pinEnabled',
+          'pinSalt',
+          'pinHash',
+          'pinAlgo',
+          'isPublished',
+          'publishedAt',
+          'updatedAt'
+        ])
+        && isValidSlug(data.slug)
+        && data.slug == slug
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 100
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 64
+        && data.audioScope is string
+        && data.audioScope in ['continuous', 'per-page']
+        && data.pagesJson is string
+        && data.pagesJson.size() >= 2
+        && data.pagesJson.size() <= 180000
+        && data.audioJson is string
+        && data.audioJson.size() >= 2
+        && data.audioJson.size() <= 4000
+        && data.pinEnabled is bool
+        && (
+          (data.pinEnabled == false && !('pinSalt' in data) && !('pinHash' in data) && !('pinAlgo' in data)) ||
+          (
+            data.pinEnabled == true
+            && 'pinSalt' in data && data.pinSalt is string && data.pinSalt.size() >= 16 && data.pinSalt.size() <= 128
+            && 'pinHash' in data && data.pinHash is string && data.pinHash.size() >= 32 && data.pinHash.size() <= 128
+            && 'pinAlgo' in data && data.pinAlgo is string && data.pinAlgo.size() >= 4 && data.pinAlgo.size() <= 40
+          )
+        )
+        && data.isPublished is bool
+        && data.publishedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Zero-PII slug reservation lock — get allowed for real availability checks, listing blocked
+    match /publishedSlugs/{slug} {
+      allow get: if isValidSlug(slug);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidSlug(slug)
+        && isPublicationOwnerAfter(slug)
+        && isValidPublishedSlug(incoming(), slug)
+        && incoming().createdAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidSlug(slug)
+        && isPublicationOwner(slug)
+        && isValidPublishedSlug(incoming(), slug)
+        && incoming().slug == existing().slug
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'expiresAt']);
+
+      allow delete: if isValidSlug(slug) && isPublicationOwner(slug);
+    }
+
+    // Private owner-only mapping linking published slugs to creator accounts
+    match /userPublications/{slug} {
+      allow get: if isValidSlug(slug) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidSlug(slug)
+        && isValidUserPublication(incoming(), slug)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidSlug(slug)
+        && isOwner(existing().userId)
+        && isValidUserPublication(incoming(), slug)
+        && incoming().slug == existing().slug
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['designId', 'templateId', 'status', 'updatedAt']);
+
+      allow delete: if isValidSlug(slug) && isOwner(existing().userId);
+    }
+
+    // Public celebration viewer records — get only when published, listing blocked, zero PII, no plaintext PIN
+    match /publishedCelebrations/{slug} {
+      allow get: if isValidSlug(slug) && (existing().isPublished == true || isPublicationOwner(slug) || isAdmin());
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidSlug(slug)
+        && isPublicationOwnerAfter(slug)
+        && isValidPublishedCelebration(incoming(), slug)
+        && incoming().publishedAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidSlug(slug)
+        && isPublicationOwner(slug)
+        && isPublicationOwnerAfter(slug)
+        && isValidPublishedCelebration(incoming(), slug)
+        && incoming().slug == existing().slug
+        && incoming().publishedAt == existing().publishedAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidSlug(slug) && isPublicationOwner(slug);
     }
   }
 }

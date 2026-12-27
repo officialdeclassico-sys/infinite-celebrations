@@ -74,9 +74,20 @@ export function attachHorizontalEdgeFade(element: HTMLElement | null): () => voi
   element.addEventListener('scroll', sync, {passive: true});
   window.addEventListener('resize', sync);
 
+  let observerRafId: number | null = null;
+  const scheduleSync = () => {
+    if (observerRafId !== null || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      return;
+    }
+    observerRafId = window.requestAnimationFrame(() => {
+      observerRafId = null;
+      sync();
+    });
+  };
+
   let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(sync);
+    resizeObserver = new ResizeObserver(scheduleSync);
     resizeObserver.observe(element);
     for (const child of Array.from(element.children)) {
       resizeObserver.observe(child);
@@ -86,6 +97,9 @@ export function attachHorizontalEdgeFade(element: HTMLElement | null): () => voi
   return () => {
     if (rafId !== null) {
       window.cancelAnimationFrame(rafId);
+    }
+    if (observerRafId !== null) {
+      window.cancelAnimationFrame(observerRafId);
     }
     element.removeEventListener('scroll', sync);
     window.removeEventListener('resize', sync);

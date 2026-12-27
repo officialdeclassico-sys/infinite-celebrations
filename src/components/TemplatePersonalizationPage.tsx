@@ -30,7 +30,11 @@ export const TemplatePersonalizationPage: React.FC<TemplatePersonalizationPagePr
   const initialDocument = useMemo(() => {
     const resolvedId = templateId ?? VALENTINE_TEMPLATE_ID;
     const saved = loadLocalEditorDesign(resolvedId, userId);
-    if (saved && Array.isArray(saved.elements) && saved.elements.length > 0) {
+    if (
+      saved &&
+      ((Array.isArray(saved.pages) && saved.pages.length > 0) ||
+        Array.isArray(saved.elements))
+    ) {
       return saved;
     }
 

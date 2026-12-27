@@ -92,7 +92,8 @@ export type AppRouteScreen =
   | 'add-reminder'
   | 'about'
   | 'contact'
-  | 'faqs';
+  | 'faqs'
+  | 'public-celebration';
 
 export function resolveActiveNavTab(
   screen: AppRouteScreen,
@@ -116,6 +117,7 @@ export function resolveActiveNavTab(
     case 'faqs':
     case 'birthday-celebrations':
     case 'personalize':
+    case 'public-celebration':
       return BOTTOM_NAV_ITEMS.some((item) => item.id === parentTab) ? parentTab : 'home';
   }
 }

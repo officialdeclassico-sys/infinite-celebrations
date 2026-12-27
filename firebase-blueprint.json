@@ -368,6 +368,24 @@
           "type": "integer",
           "description": "Total number of layers inside the design."
         },
+        "pageCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Total number of canvas pages inside the design."
+        },
+        "activePageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Currently selected canvas page identifier."
+        },
+        "audioScope": {
+          "type": "string",
+          "enum": ["continuous", "per-page"],
+          "description": "Whether background audio plays continuously across all pages or per individual page."
+        },
         "textPreview": {
           "type": "string",
           "minLength": 0,
@@ -402,6 +420,281 @@
         "elementCount",
         "textPreview",
         "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TemplateDesignPage": {
+      "title": "TemplateDesignPage",
+      "description": "Individual canvas page belonging to an owner-isolated TemplateDesign. Large binary media lives in Firebase Storage.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique page identifier matching the document ID."
+        },
+        "designId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent TemplateDesign document ID."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID matching request.auth.uid and parent design owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Human-readable page label."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 19,
+          "description": "Zero-based display order index."
+        },
+        "aspectWidth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Canvas aspect ratio width unit."
+        },
+        "aspectHeight": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Canvas aspect ratio height unit."
+        },
+        "backgroundColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{3,8}$",
+          "description": "Page background hex color."
+        },
+        "backgroundAccentColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{3,8}$",
+          "description": "Page background accent hex color."
+        },
+        "backgroundStyle": {
+          "type": "string",
+          "enum": ["solid", "bokeh", "gradient", "pastel-dots"],
+          "description": "Page background visual style preset."
+        },
+        "elementsJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60000,
+          "description": "Bounded JSON serialization of page canvas elements (excluding inline binary blobs)."
+        },
+        "audioJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4000,
+          "description": "Bounded JSON serialization of per-page audio settings."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the page was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "designId",
+        "userId",
+        "name",
+        "order",
+        "aspectWidth",
+        "aspectHeight",
+        "backgroundColor",
+        "backgroundAccentColor",
+        "backgroundStyle",
+        "elementsJson",
+        "audioJson",
+        "updatedAt"
+      ]
+    },
+    "PublishedSlug": {
+      "title": "PublishedSlug",
+      "description": "Zero-PII public slug lock record for atomic uniqueness checks. Never stores user IDs, emails, titles, or design IDs.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Normalized lowercase URL slug matching the document ID."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["reserved", "published"],
+          "description": "Slug reservation status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the slug was reserved or published."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional expiry timestamp for temporary reservations."
+        }
+      },
+      "required": ["slug", "status", "createdAt"]
+    },
+    "UserPublication": {
+      "title": "UserPublication",
+      "description": "Private owner-isolated mapping linking a published celebration slug to its creator and source design.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Normalized celebration slug matching the document ID."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated owner UID matching request.auth.uid."
+        },
+        "designId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Source TemplateDesign ID."
+        },
+        "templateId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Source template catalog ID."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "unpublished"],
+          "description": "Owner-controlled publication state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": ["slug", "userId", "designId", "templateId", "status", "createdAt", "updatedAt"]
+    },
+    "PublishedCelebration": {
+      "title": "PublishedCelebration",
+      "description": "Publicly fetchable (get-only, never listable) published celebration snapshot containing zero customer PII and no plaintext PIN.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Normalized celebration slug matching the document ID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Celebration title displayed to recipients."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Celebration category label."
+        },
+        "audioScope": {
+          "type": "string",
+          "enum": ["continuous", "per-page"],
+          "description": "Whether audio plays continuously or per page."
+        },
+        "pagesJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180000,
+          "description": "Serialized celebration pages JSON."
+        },
+        "audioJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4000,
+          "description": "Serialized background audio configuration JSON."
+        },
+        "pinEnabled": {
+          "type": "boolean",
+          "description": "Whether a 4-digit secret code is required before viewing."
+        },
+        "pinSalt": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "description": "Base64 random salt used for PBKDF2-SHA256 verification."
+        },
+        "pinHash": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "description": "Base64 PBKDF2-SHA256 hash of the 4-digit secret code (never plaintext)."
+        },
+        "pinAlgo": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40,
+          "description": "Key derivation algorithm identifier."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Only true records are readable by recipients."
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "slug",
+        "title",
+        "category",
+        "audioScope",
+        "pagesJson",
+        "audioJson",
+        "pinEnabled",
+        "isPublished",
+        "publishedAt",
         "updatedAt"
       ]
     }
@@ -442,6 +735,30 @@
         "$ref": "#/entities/TemplateDesign"
       },
       "description": "Customer-owned template editor metadata records (media stored in Firebase Storage)."
+    },
+    "/templateDesigns/{designId}/pages/{pageId}": {
+      "schema": {
+        "$ref": "#/entities/TemplateDesignPage"
+      },
+      "description": "Individual canvas pages belonging to a saved TemplateDesign."
+    },
+    "/publishedSlugs/{slug}": {
+      "schema": {
+        "$ref": "#/entities/PublishedSlug"
+      },
+      "description": "Zero-PII slug availability lock collection (get-only, never listable)."
+    },
+    "/userPublications/{slug}": {
+      "schema": {
+        "$ref": "#/entities/UserPublication"
+      },
+      "description": "Owner-isolated mapping between published slugs and creator accounts."
+    },
+    "/publishedCelebrations/{slug}": {
+      "schema": {
+        "$ref": "#/entities/PublishedCelebration"
+      },
+      "description": "Publicly viewable celebration snapshots (get-only when isPublished == true, zero PII, no plaintext PIN)."
     }
   }
 }

@@ -28,6 +28,7 @@ import {NeumorphicPressable} from './components/NeumorphicPressable';
 import {OfflineIndicator} from './components/OfflineIndicator';
 import {PageHeader} from './components/PageHeader';
 import {PWAInstallButton} from './components/PWAInstallButton';
+import {PublishedCelebrationPage} from './components/PublishedCelebrationPage';
 import {ReviewsPage} from './components/ReviewsPage';
 import {SignUpPage} from './components/SignUpPage';
 import {TemplatePersonalizationPage} from './components/TemplatePersonalizationPage';
@@ -98,6 +99,7 @@ export default function App() {
   const [exploreCategory, setExploreCategory] = useState<ExploreCategoryFilterId>('all');
   const [selectedExploreCard, setSelectedExploreCard] = useState<ExploreCardId | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const [selectedPublicSlug, setSelectedPublicSlug] = useState<string | null>(null);
   const [selectedOccasion, setSelectedOccasion] = useState<ReminderDestination | null>(null);
   const [upcomingReminders, setUpcomingReminders] = useState<ResolvedUpcomingReminder[]>(() => {
     seedDemoRemindersOnce();
@@ -179,6 +181,15 @@ export default function App() {
       } else if (hash === '#add-reminder') {
         setActiveScreen('add-reminder');
         setParentTab('home');
+      } else if (hash.startsWith('#c/') || hash.startsWith('#celebration/')) {
+        const prefix = hash.startsWith('#c/') ? '#c/' : '#celebration/';
+        const encodedSlug = hash.slice(prefix.length);
+        try {
+          setSelectedPublicSlug(decodeURIComponent(encodedSlug));
+        } catch {
+          setSelectedPublicSlug(encodedSlug);
+        }
+        setActiveScreen('public-celebration');
       } else if (hash.startsWith('#personalize')) {
         const encodedId = hash.startsWith('#personalize/')
           ? hash.slice('#personalize/'.length)
@@ -561,6 +572,18 @@ export default function App() {
           templateId={selectedTemplateId}
           onBack={handleBackFromPersonalize}
           onPublishedToMoments={handlePublishedToMoments}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  if (activeScreen === 'public-celebration' && selectedPublicSlug) {
+    return (
+      <>
+        <PublishedCelebrationPage
+          slug={selectedPublicSlug}
+          onGoHome={() => navigateToScreen('home')}
         />
         <OfflineIndicator />
       </>
