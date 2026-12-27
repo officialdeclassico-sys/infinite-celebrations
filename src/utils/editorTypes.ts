@@ -112,14 +112,106 @@ export interface AudioConfig {
   waveformPeaks?: number[];
 }
 
+export type PageType = 'standard' | 'balloon-burst' | 'scratch-card';
+
+export type SurpriseContentType =
+  | 'text'
+  | 'photo'
+  | 'video'
+  | 'audio'
+  | 'gift'
+  | 'memory'
+  | 'promise';
+
+export interface SurpriseContent {
+  id: string;
+  type: SurpriseContentType;
+  title: string;
+  message: string;
+  mediaUrl?: string;
+  mediaCaption?: string;
+  couponCode?: string;
+  senderName?: string;
+}
+
+export interface BalloonItem {
+  id: string;
+  label: string;
+  color: string;
+  accentColor: string;
+  surprise: SurpriseContent;
+}
+
+export type BalloonCountOption = 3 | 6 | 9;
+export type BalloonAnimationStyle = 'float-gentle' | 'breeze' | 'sparkle';
+
+export interface BalloonSlide {
+  id: string;
+  title: string;
+  instructions: string;
+  balloonCount: BalloonCountOption;
+  background: BackgroundConfig;
+  animationStyle: BalloonAnimationStyle;
+  balloons: BalloonItem[];
+}
+
+export interface BalloonGameSounds {
+  pop: boolean;
+  confetti: boolean;
+  reveal: boolean;
+}
+
+export interface BalloonGameConfig {
+  slides: BalloonSlide[];
+  sounds: BalloonGameSounds;
+}
+
+export type ScratchSurfaceTheme =
+  | 'silver'
+  | 'gold'
+  | 'romantic-pink'
+  | 'icy-blue'
+  | 'birthday-confetti'
+  | 'custom';
+
+export type ScratchThresholdOption = 50 | 65 | 80;
+export type ScratchAnimationStyle = 'sparkle' | 'confetti' | 'glow';
+
+export interface ScratchSlide {
+  id: string;
+  title: string;
+  instructions: string;
+  surfaceTheme: ScratchSurfaceTheme;
+  customSurfaceColor?: string;
+  customSurfaceLabel?: string;
+  revealThreshold: ScratchThresholdOption;
+  background: BackgroundConfig;
+  animationStyle: ScratchAnimationStyle;
+  hiddenContent: SurpriseContent;
+}
+
+export interface ScratchGameSounds {
+  scratch: boolean;
+  confetti: boolean;
+  reveal: boolean;
+}
+
+export interface ScratchGameConfig {
+  slides: ScratchSlide[];
+  sounds: ScratchGameSounds;
+}
+
 export interface CanvasPage {
   id: string;
   name: string;
   order: number;
+  pageType?: PageType;
   aspectRatio: {width: number; height: number};
   background: BackgroundConfig;
   elements: CanvasElement[];
   audio: AudioConfig;
+  balloonGame?: BalloonGameConfig;
+  scratchGame?: ScratchGameConfig;
 }
 
 export interface UploadedMediaAsset {

@@ -504,6 +504,17 @@
           "maxLength": 4000,
           "description": "Bounded JSON serialization of per-page audio settings."
         },
+        "pageType": {
+          "type": "string",
+          "enum": ["standard", "balloon-burst", "scratch-card"],
+          "description": "Optional page kind distinguishing standard canvas pages from interactive Balloon Burst and Scratch Card game pages."
+        },
+        "gameConfigJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120000,
+          "description": "Bounded JSON serialization of Balloon Burst or Scratch Card slides, surprises, themes, and sound toggles (excluding inline binary blobs)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",

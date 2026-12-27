@@ -1,9 +1,18 @@
+import {
+  createBalloonGamePage,
+  createScratchGamePage,
+  createUniqueGameId,
+  duplicateBalloonSlide,
+  duplicateScratchSlide,
+} from './celebrationGames';
 import type {
   AudioConfig,
   BackgroundConfig,
+  BalloonGameConfig,
   CanvasElement,
   CanvasPage,
   DesignDocument,
+  ScratchGameConfig,
 } from './editorTypes';
 
 export const BUILTIN_TRACK_DURATIONS_SEC: Record<string, number> = {
@@ -92,6 +101,33 @@ function makeUniqueId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function cloneBalloonGame(config?: BalloonGameConfig): BalloonGameConfig | undefined {
+  if (!config) return undefined;
+  return {
+    sounds: {...config.sounds},
+    slides: config.slides.map((slide) => ({
+      ...slide,
+      background: {...slide.background},
+      balloons: slide.balloons.map((b) => ({
+        ...b,
+        surprise: {...b.surprise},
+      })),
+    })),
+  };
+}
+
+function cloneScratchGame(config?: ScratchGameConfig): ScratchGameConfig | undefined {
+  if (!config) return undefined;
+  return {
+    sounds: {...config.sounds},
+    slides: config.slides.map((slide) => ({
+      ...slide,
+      background: {...slide.background},
+      hiddenContent: {...slide.hiddenContent},
+    })),
+  };
+}
+
 /**
  * Ensures every page carries sequential 0-based `order` matching its array position.
  */
@@ -99,11 +135,14 @@ function reindexPages(pages: CanvasPage[], fallbackRatio: {width: number; height
   return pages.map((page, index) => ({
     ...page,
     order: index,
+    pageType: page.pageType ?? 'standard',
     name: page.name && page.name.trim().length > 0 ? page.name : `Page ${index + 1}`,
     aspectRatio: cloneAspectRatio(page.aspectRatio ?? fallbackRatio),
     background: cloneBackground(page.background),
     elements: cloneElementsDeep(page.elements),
     audio: normalizeAudioConfig(page.audio),
+    ...(page.balloonGame ? {balloonGame: cloneBalloonGame(page.balloonGame)} : {}),
+    ...(page.scratchGame ? {scratchGame: cloneScratchGame(page.scratchGame)} : {}),
   }));
 }
 
@@ -183,10 +222,13 @@ export function commitActivePageSnapshot(doc: DesignDocument): DesignDocument {
     return {
       ...page,
       order: index,
+      pageType: page.pageType ?? 'standard',
       aspectRatio: cloneAspectRatio(page.aspectRatio ?? ratio),
       background: cloneBackground(doc.background),
       elements: cloneElementsDeep(doc.elements),
       audio: ensured.audioScope === 'per-page' ? normalizedDocAudio : page.audio,
+      ...(page.balloonGame ? {balloonGame: cloneBalloonGame(page.balloonGame)} : {}),
+      ...(page.scratchGame ? {scratchGame: cloneScratchGame(page.scratchGame)} : {}),
     };
   });
 
@@ -328,10 +370,27 @@ export function duplicateDocumentPage(
     id: duplicatedPageId,
     name: `${source.name} Copy`,
     order: sourceIndex + 1,
+    pageType: source.pageType ?? 'standard',
     aspectRatio: cloneAspectRatio(source.aspectRatio ?? ratio),
     background: cloneBackground(source.background),
     elements: clonedElements,
     audio: normalizeAudioConfig(source.audio),
+    ...(source.balloonGame
+      ? {
+          balloonGame: {
+            sounds: {...source.balloonGame.sounds},
+            slides: source.balloonGame.slides.map((s) => duplicateBalloonSlide(s)),
+          },
+        }
+      : {}),
+    ...(source.scratchGame
+      ? {
+          scratchGame: {
+            sounds: {...source.scratchGame.sounds},
+            slides: source.scratchGame.slides.map((s) => duplicateScratchSlide(s)),
+          },
+        }
+      : {}),
   };
 
   const nextPages = reindexPages(
@@ -463,3 +522,92 @@ export function setDocumentAudioScope(
     updatedAt: new Date().toISOString(),
   };
 }
+
+/**
+ * Adds a new interactive Balloon Burst or Scratch Card page directly into the
+ * multi-page celebration document and selects it.
+ */
+export function addGameDocumentPage(
+  doc: DesignDocument,
+  gameType: 'balloon-burst' | 'scratch-card',
+): {document: DesignDocument; newPageId: string} {
+  const synced = commitActivePageSnapshot(doc);
+  const pages = synced.pages!;
+  if (pages.length >= MAX_PAGES_PER_DESIGN) {
+    return {document: synced, newPageId: synced.activePageId!};
+  }
+
+  const ratio = cloneAspectRatio(synced.aspectRatio);
+  const pageAudio =
+    synced.audioScope === 'per-page'
+      ? normalizeAudioConfig({
+          trackId: null,
+          title: null,
+          src: null,
+          isUploaded: false,
+          volume: synced.audio.volume,
+          muted: false,
+          loop: true,
+          durationLabel: 'Muted',
+          durationSec: 30,
+          trimStartSec: 0,
+          trimEndSec: 30,
+          fadeInSec: 0,
+          fadeOutSec: 0,
+          playbackStartOffsetSec: 0,
+        })
+      : normalizeAudioConfig(synced.audio);
+
+  const gamePage =
+    gameType === 'balloon-burst'
+      ? createBalloonGamePage(pages.length, ratio, pageAudio)
+      : createScratchGamePage(pages.length, ratio, pageAudio);
+
+  // Guarantee unique page ID across the document
+  if (pages.some((p) => p.id === gamePage.id)) {
+    gamePage.id = createUniqueGameId(`page-${gameType}`);
+  }
+
+  const nextPages = reindexPages([...pages, gamePage], ratio);
+  return {
+    document: {
+      ...synced,
+      pages: nextPages,
+      activePageId: gamePage.id,
+      aspectRatio: ratio,
+      background: cloneBackground(gamePage.background),
+      elements: [],
+      audio:
+        synced.audioScope === 'per-page'
+          ? normalizeAudioConfig(gamePage.audio)
+          : normalizeAudioConfig(synced.audio),
+      updatedAt: new Date().toISOString(),
+    },
+    newPageId: gamePage.id,
+  };
+}
+
+/**
+ * Updates the active page's Balloon Burst or Scratch Card config immutably.
+ */
+export function updateActivePageGameConfig(
+  doc: DesignDocument,
+  patch: {balloonGame?: BalloonGameConfig; scratchGame?: ScratchGameConfig},
+): DesignDocument {
+  const synced = commitActivePageSnapshot(doc);
+  const activeId = synced.activePageId!;
+  const nextPages = synced.pages!.map((page) => {
+    if (page.id !== activeId) return page;
+    return {
+      ...page,
+      ...(patch.balloonGame ? {balloonGame: cloneBalloonGame(patch.balloonGame)} : {}),
+      ...(patch.scratchGame ? {scratchGame: cloneScratchGame(patch.scratchGame)} : {}),
+    };
+  });
+  return {
+    ...synced,
+    pages: nextPages,
+    updatedAt: new Date().toISOString(),
+  };
+}
+

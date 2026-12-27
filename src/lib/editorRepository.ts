@@ -23,9 +23,12 @@ import type {
   AudioConfig,
   AudioScope,
   BackgroundStyleKind,
+  BalloonGameConfig,
   CanvasElement,
   CanvasPage,
   DesignDocument,
+  PageType,
+  ScratchGameConfig,
   UploadedMediaAsset,
 } from '../utils/editorTypes';
 
@@ -34,6 +37,7 @@ const DESIGNS_COLLECTION = 'templateDesigns';
 const PAGES_SUBCOLLECTION = 'pages';
 const MAX_ELEMENTS_JSON_CHARS = 60_000;
 const MAX_AUDIO_JSON_CHARS = 4_000;
+const MAX_GAME_CONFIG_JSON_CHARS = 120_000;
 
 function safeStorageKey(templateId: string, userId: string | null): string {
   const owner = userId && userId.trim().length > 0 ? userId : 'local-guest';
@@ -141,6 +145,49 @@ function sanitizeAudioForFirestore(audio: AudioConfig): string {
   return json.length <= MAX_AUDIO_JSON_CHARS ? json : '{}';
 }
 
+function sanitizeMediaUrlForFirestore(url?: string): string | undefined {
+  if (!url) return undefined;
+  if (url.startsWith('blob:') || (url.startsWith('data:') && url.length > 1024)) {
+    return undefined;
+  }
+  return url;
+}
+
+function sanitizeGameConfigForFirestore(page: CanvasPage): string | null {
+  if (page.pageType === 'balloon-burst' && page.balloonGame) {
+    const cleaned: BalloonGameConfig = {
+      sounds: {...page.balloonGame.sounds},
+      slides: page.balloonGame.slides.map((s) => ({
+        ...s,
+        balloons: s.balloons.map((b) => ({
+          ...b,
+          surprise: {
+            ...b.surprise,
+            mediaUrl: sanitizeMediaUrlForFirestore(b.surprise.mediaUrl),
+          },
+        })),
+      })),
+    };
+    const json = JSON.stringify(cleaned);
+    return json.length <= MAX_GAME_CONFIG_JSON_CHARS ? json : null;
+  }
+  if (page.pageType === 'scratch-card' && page.scratchGame) {
+    const cleaned: ScratchGameConfig = {
+      sounds: {...page.scratchGame.sounds},
+      slides: page.scratchGame.slides.map((s) => ({
+        ...s,
+        hiddenContent: {
+          ...s.hiddenContent,
+          mediaUrl: sanitizeMediaUrlForFirestore(s.hiddenContent.mediaUrl),
+        },
+      })),
+    };
+    const json = JSON.stringify(cleaned);
+    return json.length <= MAX_GAME_CONFIG_JSON_CHARS ? json : null;
+  }
+  return null;
+}
+
 function validHex(raw: string | undefined, fallback: string): string {
   return raw && /^#[0-9a-fA-F]{3,8}$/.test(raw) ? raw : fallback;
 }
@@ -209,25 +256,31 @@ export async function syncDesignMetadataToFirestore(
       const safePageId = sanitizeDocId(page.id);
       keepIds.add(safePageId);
       const pageRef = doc(pagesColRef, safePageId);
-      batch.set(
-        pageRef,
-        {
-          id: safePageId,
-          designId,
-          userId: uid,
-          name: (page.name || `Page ${index + 1}`).slice(0, 80),
-          order: index,
-          aspectWidth: Math.max(1, Math.min(100, Math.round(page.aspectRatio?.width ?? 3))),
-          aspectHeight: Math.max(1, Math.min(100, Math.round(page.aspectRatio?.height ?? 4))),
-          backgroundColor: validHex(page.background.color, '#FFFFFF'),
-          backgroundAccentColor: validHex(page.background.accentColor, '#E6F0FB'),
-          backgroundStyle: page.background.style,
-          elementsJson: sanitizeElementsForFirestore(page.elements),
-          audioJson: sanitizeAudioForFirestore(page.audio),
-          updatedAt: serverTimestamp(),
-        },
-        {merge: false},
-      );
+      const safeGameConfigJson = sanitizeGameConfigForFirestore(page);
+      const safePageType: PageType =
+        page.pageType === 'balloon-burst' || page.pageType === 'scratch-card'
+          ? page.pageType
+          : 'standard';
+      const pagePayload: Record<string, unknown> = {
+        id: safePageId,
+        designId,
+        userId: uid,
+        name: (page.name || `Page ${index + 1}`).slice(0, 80),
+        order: index,
+        pageType: safePageType,
+        aspectWidth: Math.max(1, Math.min(100, Math.round(page.aspectRatio?.width ?? 3))),
+        aspectHeight: Math.max(1, Math.min(100, Math.round(page.aspectRatio?.height ?? 4))),
+        backgroundColor: validHex(page.background.color, '#FFFFFF'),
+        backgroundAccentColor: validHex(page.background.accentColor, '#E6F0FB'),
+        backgroundStyle: page.background.style,
+        elementsJson: sanitizeElementsForFirestore(page.elements),
+        audioJson: sanitizeAudioForFirestore(page.audio),
+        updatedAt: serverTimestamp(),
+      };
+      if (safeGameConfigJson) {
+        pagePayload.gameConfigJson = safeGameConfigJson;
+      }
+      batch.set(pageRef, pagePayload, {merge: false});
     });
 
     existingPagesSnap.forEach((snap) => {
@@ -305,10 +358,30 @@ export async function loadDesignFromFirestore(
         // Use fallback muted audio
       }
 
+      const pageType: PageType =
+        p.pageType === 'balloon-burst' || p.pageType === 'scratch-card'
+          ? p.pageType
+          : 'standard';
+      let balloonGame: BalloonGameConfig | undefined;
+      let scratchGame: ScratchGameConfig | undefined;
+      if (typeof p.gameConfigJson === 'string' && p.gameConfigJson.length > 2) {
+        try {
+          const parsedGame = JSON.parse(p.gameConfigJson);
+          if (pageType === 'balloon-burst' && parsedGame && Array.isArray(parsedGame.slides)) {
+            balloonGame = parsedGame as BalloonGameConfig;
+          } else if (pageType === 'scratch-card' && parsedGame && Array.isArray(parsedGame.slides)) {
+            scratchGame = parsedGame as ScratchGameConfig;
+          }
+        } catch {
+          // Ignore malformed game config
+        }
+      }
+
       loadedPages.push({
         id: String(p.id ?? pSnap.id),
         name: String(p.name ?? 'Page'),
         order: typeof p.order === 'number' ? p.order : loadedPages.length,
+        pageType,
         aspectRatio: {
           width: typeof p.aspectWidth === 'number' ? p.aspectWidth : 3,
           height: typeof p.aspectHeight === 'number' ? p.aspectHeight : 4,
@@ -322,6 +395,8 @@ export async function loadDesignFromFirestore(
         },
         elements,
         audio,
+        ...(balloonGame ? {balloonGame} : {}),
+        ...(scratchGame ? {scratchGame} : {}),
       });
     });
 

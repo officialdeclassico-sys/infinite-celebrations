@@ -22,6 +22,7 @@ interface PageSelectorProps {
   onToggleExpanded: () => void;
   onSelectPage: (pageId: string) => void;
   onAddPage: () => void;
+  onAddGamePage?: (gameType: 'balloon-burst' | 'scratch-card') => void;
   onDuplicatePage: (pageId: string) => void;
   onDeletePage: (pageId: string) => void;
   onReorderPages: (fromIndex: number, toIndex: number) => void;
@@ -182,6 +183,7 @@ export const PageSelector: React.FC<PageSelectorProps> = ({
   onToggleExpanded,
   onSelectPage,
   onAddPage,
+  onAddGamePage,
   onDuplicatePage,
   onDeletePage,
   onReorderPages,
@@ -331,7 +333,21 @@ export const PageSelector: React.FC<PageSelectorProps> = ({
                             style={getBackgroundCss(page)}
                             className="relative flex h-full w-full items-center justify-center overflow-hidden"
                           >
-                            {isBlank ? (
+                            {page.pageType === 'balloon-burst' ? (
+                              <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 bg-gradient-to-b from-[#EAF3FE] to-[#FFE7F1] px-1 text-center">
+                                <span className="text-[18px] leading-none" aria-hidden="true">🎈</span>
+                                <span className="text-[7px] font-extrabold leading-tight text-[#0A58CC]">
+                                  Balloons
+                                </span>
+                              </div>
+                            ) : page.pageType === 'scratch-card' ? (
+                              <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 bg-gradient-to-br from-[#F7DC79] via-[#E5B842] to-[#FCE89C] px-1 text-center">
+                                <span className="text-[17px] leading-none" aria-hidden="true">🎟️</span>
+                                <span className="text-[7px] font-extrabold leading-tight text-[#5B3D00]">
+                                  Scratch
+                                </span>
+                              </div>
+                            ) : isBlank ? (
                               <span className="text-[8.5px] font-bold tracking-wide text-[#94A9C4]">
                                 Blank
                               </span>
@@ -363,13 +379,40 @@ export const PageSelector: React.FC<PageSelectorProps> = ({
                     disabled={!canAddMore}
                     aria-label="Add page"
                     title={canAddMore ? 'Add blank page' : `Maximum ${MAX_PAGES_PER_DESIGN} pages`}
-                    className="flex aspect-[3/4] h-[66px] w-[70px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-[10px] border-2 border-dashed border-[#A0C4EC] bg-white/65 text-[#0B7AF4] transition-colors hover:border-[#0B7AF4] hover:bg-[#EBF4FE] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 sm:h-[75px] sm:w-[78px]"
+                    className="flex aspect-[3/4] h-[66px] w-[62px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-[10px] border-2 border-dashed border-[#A0C4EC] bg-white/65 text-[#0B7AF4] transition-colors hover:border-[#0B7AF4] hover:bg-[#EBF4FE] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 sm:h-[75px] sm:w-[68px]"
                   >
-                    <Plus className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
-                    <span className="text-[10.5px] font-bold leading-tight tracking-[-0.01em] text-[#0B7AF4]">
+                    <Plus className="h-4.5 w-4.5" strokeWidth={2.5} aria-hidden="true" />
+                    <span className="text-[9.5px] font-bold leading-tight tracking-[-0.01em] text-[#0B7AF4]">
                       Add Page
                     </span>
                   </button>
+
+                  {onAddGamePage ? (
+                    <div className="flex shrink-0 flex-col gap-1">
+                      <button
+                        type="button"
+                        tabIndex={isExpanded ? 0 : -1}
+                        disabled={!canAddMore}
+                        onClick={() => onAddGamePage('balloon-burst')}
+                        title="Add Balloon Burst game page"
+                        className="flex h-[31px] items-center gap-1 rounded-[8px] border border-[#FBCFE8] bg-[#FFF0F6] px-2 text-[9.5px] font-extrabold text-[#BE185D] transition-colors hover:bg-[#FCE7F3] disabled:opacity-40 sm:h-[35px]"
+                      >
+                        <span aria-hidden="true">🎈</span>
+                        <span>+ Balloons</span>
+                      </button>
+                      <button
+                        type="button"
+                        tabIndex={isExpanded ? 0 : -1}
+                        disabled={!canAddMore}
+                        onClick={() => onAddGamePage('scratch-card')}
+                        title="Add Scratch Card game page"
+                        className="flex h-[31px] items-center gap-1 rounded-[8px] border border-[#FDE68A] bg-[#FFFBEB] px-2 text-[9.5px] font-extrabold text-[#92400E] transition-colors hover:bg-[#FEF3C7] disabled:opacity-40 sm:h-[35px]"
+                      >
+                        <span aria-hidden="true">🎟️</span>
+                        <span>+ Scratch</span>
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Compact active-page controls (touch-friendly reorder, duplicate, delete) */}

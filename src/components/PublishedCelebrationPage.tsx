@@ -21,8 +21,14 @@ import {
 import {sanitizePinInput} from '../utils/celebrationPublish';
 import {editorAudioController} from '../utils/editorAudio';
 import {normalizeAudioConfig} from '../utils/editorPages';
+import {
+  createDefaultBalloonGameConfig,
+  createDefaultScratchGameConfig,
+} from '../utils/celebrationGames';
 import type {DesignDocument} from '../utils/editorTypes';
+import {BalloonBurstStage} from './editor/BalloonBurstStage';
 import {DesignCanvas} from './editor/DesignCanvas';
+import {ScratchCardStage} from './editor/ScratchCardStage';
 import {NeumorphicPressable} from './NeumorphicPressable';
 
 interface PublishedCelebrationPageProps {
@@ -48,6 +54,12 @@ export const PublishedCelebrationPage: React.FC<PublishedCelebrationPageProps> =
   // Playback state
   const [pageIndex, setPageIndex] = useState(0);
   const [audioMuted, setAudioMuted] = useState(false);
+  const [discoveredBalloonsByPage, setDiscoveredBalloonsByPage] = useState<
+    Record<string, string[]>
+  >({});
+  const [completedScratchByPage, setCompletedScratchByPage] = useState<
+    Record<string, string[]>
+  >({});
 
   useEffect(() => {
     let cancelled = false;
@@ -57,6 +69,8 @@ export const PublishedCelebrationPage: React.FC<PublishedCelebrationPageProps> =
     setPinInput('');
     setPinError(null);
     setPageIndex(0);
+    setDiscoveredBalloonsByPage({});
+    setCompletedScratchByPage({});
     setLockState(getPinLockState(slug));
 
     void loadPublishedCelebrationBySlug(slug).then((loaded) => {
@@ -323,7 +337,35 @@ export const PublishedCelebrationPage: React.FC<PublishedCelebrationPageProps> =
 
       {/* Main celebration canvas */}
       <main className="mx-auto flex min-h-0 w-full max-w-md flex-1 items-center justify-center">
-        {syntheticDocument ? (
+        {activePage?.pageType === 'balloon-burst' ? (
+          <BalloonBurstStage
+            mode="play"
+            config={activePage.balloonGame ?? createDefaultBalloonGameConfig()}
+            discoveredIds={discoveredBalloonsByPage[activePage.id] ?? []}
+            onDiscoverBalloon={(balloonId) =>
+              setDiscoveredBalloonsByPage((prev) => {
+                const existing = prev[activePage.id] ?? [];
+                if (existing.includes(balloonId)) return prev;
+                return {...prev, [activePage.id]: [...existing, balloonId]};
+              })
+            }
+            className="w-full"
+          />
+        ) : activePage?.pageType === 'scratch-card' ? (
+          <ScratchCardStage
+            mode="play"
+            config={activePage.scratchGame ?? createDefaultScratchGameConfig()}
+            completedSlideIds={completedScratchByPage[activePage.id] ?? []}
+            onCompleteSlide={(slideId) =>
+              setCompletedScratchByPage((prev) => {
+                const existing = prev[activePage.id] ?? [];
+                if (existing.includes(slideId)) return prev;
+                return {...prev, [activePage.id]: [...existing, slideId]};
+              })
+            }
+            className="w-full"
+          />
+        ) : syntheticDocument ? (
           <DesignCanvas
             document={syntheticDocument}
             selectedElementId={null}

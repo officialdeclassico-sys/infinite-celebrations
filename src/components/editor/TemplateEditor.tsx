@@ -7,6 +7,7 @@ import {
 } from '../../lib/editorRepository';
 import {exportDesignFromElement} from '../../utils/editorExport';
 import {
+  addGameDocumentPage,
   addNewDocumentPage,
   commitActivePageSnapshot,
   deleteDocumentPage,
@@ -16,6 +17,7 @@ import {
   reorderDocumentPages,
   selectDocumentPage,
   setDocumentAudioScope,
+  updateActivePageGameConfig,
 } from '../../utils/editorPages';
 import {
   applyBackgroundColorToDocument,
@@ -36,7 +38,12 @@ import type {
   UploadedMediaAsset,
   VideoElement,
 } from '../../utils/editorTypes';
+import {
+  createDefaultBalloonGameConfig,
+  createDefaultScratchGameConfig,
+} from '../../utils/celebrationGames';
 import {AudioPanel} from './AudioPanel';
+import {BalloonBurstStage} from './BalloonBurstStage';
 import {DesignCanvas} from './DesignCanvas';
 import {DownloadManager} from './DownloadManager';
 import {EditDrawer} from './EditDrawer';
@@ -45,6 +52,7 @@ import {EditorHeader} from './EditorHeader';
 import {PageSelector} from './PageSelector';
 import {PhotoPanel} from './PhotoPanel';
 import {PreviewPanel} from './PreviewPanel';
+import {ScratchCardStage} from './ScratchCardStage';
 import {useUndoRedoManager} from './UndoRedoManager';
 import {VideoPanel} from './VideoPanel';
 
@@ -66,8 +74,14 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
   const {user} = useAuth();
   const userId = user?.uid ?? null;
 
+  const normalizeToFirstPage = useCallback((doc: DesignDocument): DesignDocument => {
+    const ensured = ensureDocumentPages(doc);
+    const firstPage = ensured.pages?.[0];
+    return firstPage ? selectDocumentPage(ensured, firstPage.id) : ensured;
+  }, []);
+
   const normalizedInitial = useMemo(
-    () => ensureDocumentPages(initialDocument),
+    () => normalizeToFirstPage(initialDocument),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [initialDocument.templateId],
   );
@@ -81,10 +95,12 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
     0,
     pages.findIndex((p) => p.id === activePageId),
   );
+  const activePage = pages[activePageIndex] ?? pages[0];
   const activePageNumber = activePageIndex + 1;
   const audioScope: AudioScope = docState.audioScope ?? 'continuous';
 
-  const [activeTab, setActiveTab] = useState<EditorTab | null>(null);
+  // Always open newly selected templates on their actual celebration experience (Page 1 Preview) first
+  const [activeTab, setActiveTab] = useState<EditorTab | null>('preview');
   const [isPageSelectorOpen, setIsPageSelectorOpen] = useState(false);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(() =>
     getDefaultSelectedElementId(normalizedInitial),
@@ -102,13 +118,13 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
   const canvasExportRef = useRef<HTMLDivElement | null>(null);
   const lastAutosaveVersionRef = useRef<string>(normalizedInitial.updatedAt);
 
-  // Sync reset only when switching to a completely different template ID
+  // Sync reset only when switching to a completely different template ID (always Page 1, Preview first)
   useEffect(() => {
-    const nextDoc = ensureDocumentPages(initialDocument);
+    const nextDoc = normalizeToFirstPage(initialDocument);
     history.reset(nextDoc);
     setSelectedElementId(getDefaultSelectedElementId(nextDoc));
     setEditingTextId(null);
-    setActiveTab(null);
+    setActiveTab('preview');
     setIsPageSelectorOpen(false);
     lastAutosaveVersionRef.current = nextDoc.updatedAt;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -124,10 +140,10 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
       const cloudTs = Date.parse(cloudDoc.updatedAt) || 0;
       // Only hydrate if local has never been modified during this session and cloud is strictly newer
       if (cloudTs > localTs + 1500 && docState.updatedAt === lastAutosaveVersionRef.current) {
-        const merged = ensureDocumentPages({
+        const merged = normalizeToFirstPage({
           ...docState,
           pages: cloudDoc.pages,
-          activePageId: cloudDoc.activePageId ?? cloudDoc.pages[0].id,
+          activePageId: cloudDoc.pages[0].id,
           audioScope: cloudDoc.audioScope ?? docState.audioScope,
           updatedAt: cloudDoc.updatedAt,
         });
@@ -479,6 +495,16 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
     [history],
   );
 
+  const handleAddGamePage = useCallback(
+    (gameType: 'balloon-burst' | 'scratch-card') => {
+      setEditingTextId(null);
+      setSelectedElementId(null);
+      setActiveTab(null);
+      history.commit((prev) => addGameDocumentPage(prev, gameType).document);
+    },
+    [history],
+  );
+
   const handleReorderPages = useCallback(
     (fromIndex: number, toIndex: number) => {
       history.commit((prev) => reorderDocumentPages(prev, fromIndex, toIndex));
@@ -607,29 +633,57 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
 
       {/* 1. Dynamic Canvas Workspace */}
       <main className="flex min-h-0 flex-1 items-center justify-center overflow-hidden px-3 py-1 sm:py-2">
-        <DesignCanvas
-          document={docState}
-          selectedElementId={selectedElementId}
-          editingTextId={editingTextId}
-          interactive
-          exportRef={canvasExportRef}
-          className="h-full w-full"
-          onSelectElement={setSelectedElementId}
-          onStartEditText={(id) => {
-            setSelectedElementId(id);
-            setEditingTextId(id);
-          }}
-          onEndEditText={() => setEditingTextId(null)}
-          onPreviewUpdate={handlePreviewUpdate}
-          onCommitUpdate={handleCommitUpdate}
-          onDeleteElement={handleDeleteElement}
-          onDuplicateElement={handleDuplicateElement}
-          onBringForward={handleBringForward}
-        />
+        {activePage?.pageType === 'balloon-burst' ? (
+          <BalloonBurstStage
+            mode={activeTab === 'edit' ? 'edit' : 'play'}
+            templateId={docState.templateId}
+            config={activePage.balloonGame ?? createDefaultBalloonGameConfig()}
+            onChangeConfig={(nextConfig) =>
+              history.commit((prev) =>
+                updateActivePageGameConfig(prev, {balloonGame: nextConfig}),
+              )
+            }
+            className="h-full w-full"
+          />
+        ) : activePage?.pageType === 'scratch-card' ? (
+          <ScratchCardStage
+            mode={activeTab === 'edit' ? 'edit' : 'play'}
+            templateId={docState.templateId}
+            config={activePage.scratchGame ?? createDefaultScratchGameConfig()}
+            onChangeConfig={(nextConfig) =>
+              history.commit((prev) =>
+                updateActivePageGameConfig(prev, {scratchGame: nextConfig}),
+              )
+            }
+            className="h-full w-full"
+          />
+        ) : (
+          <DesignCanvas
+            document={docState}
+            selectedElementId={selectedElementId}
+            editingTextId={editingTextId}
+            interactive
+            exportRef={canvasExportRef}
+            className="h-full w-full"
+            onSelectElement={setSelectedElementId}
+            onStartEditText={(id) => {
+              setSelectedElementId(id);
+              setEditingTextId(id);
+            }}
+            onEndEditText={() => setEditingTextId(null)}
+            onPreviewUpdate={handlePreviewUpdate}
+            onCommitUpdate={handleCommitUpdate}
+            onDeleteElement={handleDeleteElement}
+            onDuplicateElement={handleDuplicateElement}
+            onBringForward={handleBringForward}
+          />
+        )}
       </main>
 
-      {/* Contextual Editing Drawer (closed by default; opens above page selector when active) */}
-      {activeTab === 'edit' ? (
+      {/* Contextual Editing Drawer (closed by default; opens above page selector on standard pages) */}
+      {activeTab === 'edit' &&
+      activePage?.pageType !== 'balloon-burst' &&
+      activePage?.pageType !== 'scratch-card' ? (
         <EditDrawer
           document={docState}
           selectedElement={selectedElement}
@@ -691,6 +745,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         onToggleExpanded={() => setIsPageSelectorOpen((prev) => !prev)}
         onSelectPage={handleSelectPage}
         onAddPage={handleAddPage}
+        onAddGamePage={handleAddGamePage}
         onDuplicatePage={handleDuplicatePage}
         onDeletePage={handleDeletePage}
         onReorderPages={handleReorderPages}
@@ -708,7 +763,14 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
       {activeTab === 'preview' ? (
         <PreviewPanel
           document={docState}
-          onReturnToEdit={() => setActiveTab('edit')}
+          onReturnToEdit={(previewPageId) => {
+            if (previewPageId && previewPageId !== activePageId) {
+              history.preview((prev) => selectDocumentPage(prev, previewPageId));
+            }
+            setEditingTextId(null);
+            setSelectedElementId(null);
+            setActiveTab('edit');
+          }}
           onOpenDownload={handleOpenDownload}
         />
       ) : null}

@@ -1,11 +1,13 @@
 import React, {useMemo} from 'react';
 import {useAuth} from '../context/AuthContext';
 import {loadLocalEditorDesign} from '../lib/editorRepository';
+import {ensureDocumentPages, selectDocumentPage} from '../utils/editorPages';
 import {
   VALENTINE_TEMPLATE_ID,
   createDesignDocumentFromTemplate,
   createValentineDesignDocument,
 } from '../utils/editorPresets';
+import type {DesignDocument} from '../utils/editorTypes';
 import {
   DEMO_TEMPLATES_CATALOG,
   type TemplateBackendAdapter,
@@ -28,6 +30,12 @@ export const TemplatePersonalizationPage: React.FC<TemplatePersonalizationPagePr
   const userId = user?.uid ?? null;
 
   const initialDocument = useMemo(() => {
+    const resetToFirstPage = (doc: DesignDocument): DesignDocument => {
+      const ensured = ensureDocumentPages(doc);
+      const firstPage = ensured.pages?.[0];
+      return firstPage ? selectDocumentPage(ensured, firstPage.id) : ensured;
+    };
+
     const resolvedId = templateId ?? VALENTINE_TEMPLATE_ID;
     const saved = loadLocalEditorDesign(resolvedId, userId);
     if (
@@ -35,25 +43,25 @@ export const TemplatePersonalizationPage: React.FC<TemplatePersonalizationPagePr
       ((Array.isArray(saved.pages) && saved.pages.length > 0) ||
         Array.isArray(saved.elements))
     ) {
-      return saved;
+      return resetToFirstPage(saved);
     }
 
     if (
       resolvedId === VALENTINE_TEMPLATE_ID ||
       resolvedId.toLowerCase().includes('valentine')
     ) {
-      return createValentineDesignDocument(userId);
+      return resetToFirstPage(createValentineDesignDocument(userId));
     }
 
     const foundTemplate = DEMO_TEMPLATES_CATALOG.find(
       (tpl) => tpl.id === resolvedId,
     );
     if (foundTemplate) {
-      return createDesignDocumentFromTemplate(foundTemplate, userId);
+      return resetToFirstPage(createDesignDocumentFromTemplate(foundTemplate, userId));
     }
 
     // Default to the Valentine's Day Template preset matching the approved design
-    return createValentineDesignDocument(userId);
+    return resetToFirstPage(createValentineDesignDocument(userId));
   }, [templateId, userId]);
 
   return (

@@ -85,11 +85,23 @@ function sanitizeDocId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
 }
 
+function sanitizePublicSurpriseMedia(url?: string): string | undefined {
+  if (!url) return undefined;
+  if (url.startsWith('blob:') || (url.startsWith('data:') && url.length > 150_000)) {
+    return undefined;
+  }
+  return url;
+}
+
 function serializePagesForPublic(pages: CanvasPage[]): string {
   const safePages = pages.slice(0, MAX_PAGES_PER_DESIGN).map((page, index) => ({
     id: sanitizeDocId(page.id || `page-${index + 1}`),
     name: (page.name || `Page ${index + 1}`).slice(0, 80),
     order: index,
+    pageType:
+      page.pageType === 'balloon-burst' || page.pageType === 'scratch-card'
+        ? page.pageType
+        : 'standard',
     aspectRatio: {
       width: Math.max(1, Math.min(100, Math.round(page.aspectRatio?.width ?? 3))),
       height: Math.max(1, Math.min(100, Math.round(page.aspectRatio?.height ?? 4))),
@@ -106,6 +118,37 @@ function serializePagesForPublic(pages: CanvasPage[]): string {
       return el;
     }),
     audio: sanitizeAudioObject(page.audio),
+    ...(page.pageType === 'balloon-burst' && page.balloonGame
+      ? {
+          balloonGame: {
+            sounds: {...page.balloonGame.sounds},
+            slides: page.balloonGame.slides.map((s) => ({
+              ...s,
+              balloons: s.balloons.map((b) => ({
+                ...b,
+                surprise: {
+                  ...b.surprise,
+                  mediaUrl: sanitizePublicSurpriseMedia(b.surprise.mediaUrl),
+                },
+              })),
+            })),
+          },
+        }
+      : {}),
+    ...(page.pageType === 'scratch-card' && page.scratchGame
+      ? {
+          scratchGame: {
+            sounds: {...page.scratchGame.sounds},
+            slides: page.scratchGame.slides.map((s) => ({
+              ...s,
+              hiddenContent: {
+                ...s.hiddenContent,
+                mediaUrl: sanitizePublicSurpriseMedia(s.hiddenContent.mediaUrl),
+              },
+            })),
+          },
+        }
+      : {}),
   }));
 
   const fullJson = JSON.stringify(safePages);
@@ -125,6 +168,47 @@ function serializePagesForPublic(pages: CanvasPage[]): string {
       }
       return el;
     }),
+    ...(page.balloonGame
+      ? {
+          balloonGame: {
+            ...page.balloonGame,
+            slides: page.balloonGame.slides.map((s) => ({
+              ...s,
+              balloons: s.balloons.map((b) => ({
+                ...b,
+                surprise: {
+                  ...b.surprise,
+                  mediaUrl:
+                    b.surprise.mediaUrl &&
+                    (b.surprise.mediaUrl.startsWith('blob:') ||
+                      b.surprise.mediaUrl.startsWith('data:'))
+                      ? undefined
+                      : b.surprise.mediaUrl,
+                },
+              })),
+            })),
+          },
+        }
+      : {}),
+    ...(page.scratchGame
+      ? {
+          scratchGame: {
+            ...page.scratchGame,
+            slides: page.scratchGame.slides.map((s) => ({
+              ...s,
+              hiddenContent: {
+                ...s.hiddenContent,
+                mediaUrl:
+                  s.hiddenContent.mediaUrl &&
+                  (s.hiddenContent.mediaUrl.startsWith('blob:') ||
+                    s.hiddenContent.mediaUrl.startsWith('data:'))
+                    ? undefined
+                    : s.hiddenContent.mediaUrl,
+              },
+            })),
+          },
+        }
+      : {}),
   }));
   return JSON.stringify(compactPages).slice(0, MAX_PUBLIC_PAGES_JSON_CHARS);
 }

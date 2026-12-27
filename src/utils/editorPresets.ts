@@ -1,6 +1,8 @@
 import valentineCouplePortrait from '../assets/images/valentine_couple_portrait_1798267597023.jpg';
+import {createBalloonGamePage, createScratchGamePage} from './celebrationGames';
 import type {
   CanvasElement,
+  CanvasPage,
   ColorSwatchOption,
   DesignDocument,
   ImageElement,
@@ -622,6 +624,143 @@ export function createDesignDocumentFromTemplate(
   ];
 
   const defaultTrack = template.availableAudioTracks[0];
+  const baseAudio = {
+    trackId: defaultTrack?.id ?? null,
+    title: defaultTrack?.title ?? null,
+    src: null,
+    isUploaded: false,
+    volume: 0.65,
+    durationLabel: defaultTrack?.durationLabel ?? '0:42',
+  };
+
+  const isBirthdayTemplate =
+    template.category === 'birthday-celebrations' || template.id.startsWith('tpl-bday-');
+
+  let birthdayPages: CanvasPage[] | undefined;
+  if (isBirthdayTemplate) {
+    const ratio = {width: 3, height: 4};
+    const makeStandardPage = (
+      id: string,
+      name: string,
+      order: number,
+      bg: {color: string; accentColor: string; style: 'solid' | 'bokeh' | 'gradient' | 'pastel-dots'},
+      kicker: string,
+      title: string,
+      body: string,
+    ): CanvasPage => ({
+      id,
+      name,
+      order,
+      pageType: 'standard',
+      aspectRatio: {...ratio},
+      background: bg,
+      audio: {...baseAudio},
+      elements: [
+        createTextElement({
+          id: `${id}-kicker`,
+          name: 'Page Kicker',
+          content: kicker,
+          x: 10,
+          y: 12,
+          width: 80,
+          height: 5,
+          fontFamily: 'Poppins',
+          fontSize: 10.5,
+          fontWeight: 700,
+          letterSpacing: 0.14,
+          color: '#FFFFFF',
+          zIndex: 10,
+        }),
+        createTextElement({
+          id: `${id}-title`,
+          name: 'Page Headline',
+          content: title,
+          x: 8,
+          y: 19,
+          width: 84,
+          height: 11,
+          fontFamily: 'Poppins',
+          fontSize: 25,
+          fontWeight: 800,
+          bold: true,
+          lineHeight: 1.1,
+          color: '#FFFFFF',
+          textShadow: '0 2px 10px rgba(16,35,66,0.22)',
+          zIndex: 11,
+        }),
+        createTextElement({
+          id: `${id}-body`,
+          name: 'Personal Story',
+          content: body,
+          x: 10,
+          y: 38,
+          width: 80,
+          height: 36,
+          fontFamily: 'Poppins',
+          fontSize: 13.5,
+          fontWeight: 500,
+          lineHeight: 1.55,
+          color: '#FFFFFF',
+          zIndex: 12,
+        }),
+      ],
+    });
+
+    birthdayPages = [
+      {
+        id: 'page-1-candle',
+        name: 'Blow the Candle',
+        order: 0,
+        pageType: 'standard',
+        aspectRatio: {...ratio},
+        background: {
+          color: palette.bg,
+          accentColor: palette.accent,
+          style: 'bokeh',
+        },
+        elements,
+        audio: {...baseAudio},
+      },
+      makeStandardPage(
+        'page-2-memories',
+        'Our Memories',
+        1,
+        {color: '#1E3A6E', accentColor: '#60A5FA', style: 'bokeh'},
+        '—  CHAPTER 2  —',
+        'OUR MEMORIES',
+        'Add your favorite photos and video moments together to celebrate every smile and unforgettable day.',
+      ),
+      makeStandardPage(
+        'page-3-journey',
+        'Our Journey',
+        2,
+        {color: '#3B2C78', accentColor: '#A78BFA', style: 'gradient'},
+        '—  CHAPTER 3  —',
+        'OUR JOURNEY',
+        'From the very first laugh to every milestone since — here is to the memories that brought us here.',
+      ),
+      makeStandardPage(
+        'page-4-message',
+        'A Message From Me',
+        3,
+        {color: '#0D5E9E', accentColor: '#7DD3FC', style: 'pastel-dots'},
+        '—  CHAPTER 4  —',
+        'A MESSAGE FROM ME',
+        `Dear ${recipient},\n\nThank you for filling every day with warmth, kindness, and laughter. Wishing you your brightest year yet!`,
+      ),
+      makeStandardPage(
+        'page-5-letter',
+        'A Letter For You',
+        4,
+        {color: '#881B53', accentColor: '#F472B6', style: 'gradient'},
+        '—  CHAPTER 5  —',
+        'A LETTER FOR YOU',
+        `${message}\n\nKeep dreaming big and never stop shining. Happy Birthday!`,
+      ),
+      createBalloonGamePage(5, ratio, baseAudio),
+      createScratchGamePage(6, ratio, baseAudio),
+    ];
+  }
 
   return {
     id: `design-${template.id}`,
@@ -635,14 +774,13 @@ export function createDesignDocumentFromTemplate(
       style: 'bokeh',
     },
     elements,
-    audio: {
-      trackId: defaultTrack?.id ?? null,
-      title: defaultTrack?.title ?? null,
-      src: null,
-      isUploaded: false,
-      volume: 0.65,
-      durationLabel: defaultTrack?.durationLabel ?? '0:42',
-    },
+    audio: baseAudio,
+    ...(birthdayPages
+      ? {
+          pages: birthdayPages,
+          activePageId: birthdayPages[0].id,
+        }
+      : {}),
     uploadedAssets: [],
     updatedAt: now,
     ownerId,

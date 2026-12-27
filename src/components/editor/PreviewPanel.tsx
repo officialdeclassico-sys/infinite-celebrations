@@ -14,12 +14,18 @@ import {
   getPagesList,
   normalizeAudioConfig,
 } from '../../utils/editorPages';
+import {
+  createDefaultBalloonGameConfig,
+  createDefaultScratchGameConfig,
+} from '../../utils/celebrationGames';
 import type {DesignDocument} from '../../utils/editorTypes';
+import {BalloonBurstStage} from './BalloonBurstStage';
 import {DesignCanvas} from './DesignCanvas';
+import {ScratchCardStage} from './ScratchCardStage';
 
 interface PreviewPanelProps {
   document: DesignDocument;
-  onReturnToEdit: () => void;
+  onReturnToEdit: (activePageId?: string) => void;
   onOpenDownload: () => void;
 }
 
@@ -37,8 +43,23 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
   );
   const [pageIndex, setPageIndex] = useState(initialIndex);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [discoveredBalloonsByPage, setDiscoveredBalloonsByPage] = useState<
+    Record<string, string[]>
+  >({});
+  const [completedScratchByPage, setCompletedScratchByPage] = useState<
+    Record<string, string[]>
+  >({});
 
-  const currentPage = pages[pageIndex] ?? pages[0];
+  // Keep preview aligned if a newly selected template loads
+  useEffect(() => {
+    const nextIdx = Math.max(
+      0,
+      pages.findIndex((p) => p.id === document.activePageId),
+    );
+    setPageIndex(nextIdx);
+  }, [document.templateId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const currentPage = pages[Math.min(pageIndex, Math.max(0, pages.length - 1))] ?? pages[0];
   const effectiveAudio = useMemo(() => {
     const raw =
       audioScope === 'per-page' && currentPage ? currentPage.audio : document.audio;
@@ -116,7 +137,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
           type="button"
           onClick={() => {
             editorAudioController.stop();
-            onReturnToEdit();
+            onReturnToEdit(currentPage?.id);
           }}
           className="inline-flex items-center gap-1.5 rounded-[10px] bg-white/15 px-3 py-1.5 text-[12.5px] font-bold text-white hover:bg-white/25"
         >
@@ -153,21 +174,51 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
           </button>
         ) : null}
 
-        <DesignCanvas
-          document={previewDoc}
-          selectedElementId={null}
-          editingTextId={null}
-          interactive={false}
-          className="h-full w-full"
-          onSelectElement={() => undefined}
-          onStartEditText={() => undefined}
-          onEndEditText={() => undefined}
-          onPreviewUpdate={() => undefined}
-          onCommitUpdate={() => undefined}
-          onDeleteElement={() => undefined}
-          onDuplicateElement={() => undefined}
-          onBringForward={() => undefined}
-        />
+        {currentPage?.pageType === 'balloon-burst' ? (
+          <BalloonBurstStage
+            mode="play"
+            config={currentPage.balloonGame ?? createDefaultBalloonGameConfig()}
+            discoveredIds={discoveredBalloonsByPage[currentPage.id] ?? []}
+            onDiscoverBalloon={(balloonId) =>
+              setDiscoveredBalloonsByPage((prev) => {
+                const existing = prev[currentPage.id] ?? [];
+                if (existing.includes(balloonId)) return prev;
+                return {...prev, [currentPage.id]: [...existing, balloonId]};
+              })
+            }
+            className="max-h-full w-full"
+          />
+        ) : currentPage?.pageType === 'scratch-card' ? (
+          <ScratchCardStage
+            mode="play"
+            config={currentPage.scratchGame ?? createDefaultScratchGameConfig()}
+            completedSlideIds={completedScratchByPage[currentPage.id] ?? []}
+            onCompleteSlide={(slideId) =>
+              setCompletedScratchByPage((prev) => {
+                const existing = prev[currentPage.id] ?? [];
+                if (existing.includes(slideId)) return prev;
+                return {...prev, [currentPage.id]: [...existing, slideId]};
+              })
+            }
+            className="max-h-full w-full"
+          />
+        ) : (
+          <DesignCanvas
+            document={previewDoc}
+            selectedElementId={null}
+            editingTextId={null}
+            interactive={false}
+            className="h-full w-full"
+            onSelectElement={() => undefined}
+            onStartEditText={() => undefined}
+            onEndEditText={() => undefined}
+            onPreviewUpdate={() => undefined}
+            onCommitUpdate={() => undefined}
+            onDeleteElement={() => undefined}
+            onDuplicateElement={() => undefined}
+            onBringForward={() => undefined}
+          />
+        )}
 
         {pages.length > 1 ? (
           <button

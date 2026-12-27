@@ -502,6 +502,8 @@ service cloud.firestore {
           'backgroundStyle',
           'elementsJson',
           'audioJson',
+          'pageType',
+          'gameConfigJson',
           'updatedAt'
         ])
         && isValidId(data.id)
@@ -538,6 +540,8 @@ service cloud.firestore {
         && data.audioJson is string
         && data.audioJson.size() >= 2
         && data.audioJson.size() <= 4000
+        && (!('pageType' in data) || (data.pageType is string && data.pageType in ['standard', 'balloon-burst', 'scratch-card']))
+        && (!('gameConfigJson' in data) || (data.gameConfigJson is string && data.gameConfigJson.size() >= 2 && data.gameConfigJson.size() <= 120000))
         && data.updatedAt is timestamp;
     }
 
@@ -612,6 +616,8 @@ service cloud.firestore {
             'backgroundStyle',
             'elementsJson',
             'audioJson',
+            'pageType',
+            'gameConfigJson',
             'updatedAt'
           ]);
 
